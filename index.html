@@ -1,0 +1,4258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="description" content="Timberline Rig — Hyper-realistic 3D Off-Road Survival & Delivery simulator HUD, menus, and module host built for GitHub Pages using Three.js, Cannon-es, and PeerJS." />
+  <meta name="theme-color" content="#080c10" />
+  <title>TIMBERLINE RIG — Off-Road Survival &amp; Delivery</title>
+
+  <!--
+  ==============================================================================
+  TIMBERLINE RIG — 12-FILE ZERO-BUILD GITHUB PAGES ARCHITECTURE (FILE 1 OF 12)
+  ==============================================================================
+  Module Layout (native browser ES modules — zero npm, zero bundler):
+    01. index.html          -> Import maps, full automotive HUD, SVG gauges,
+                               damage schematic, radial recovery menu, dispatch
+                               radio & contract terminal, main menu, PeerJS
+                               co-op lobby UI, graphics/FPS optimizer, and the
+                               window.TIMBERLINE_UI host bridge API.
+    02. js/config.js        -> Physical constants, diesel torque curves, gear
+                               ratios, tire slip coefficients, terrain scales.
+    03. js/graphics.js      -> WebGL2 renderer, ACES Filmic, shadow maps, LOD
+                               governor, procedural PBR maps, DPR controller.
+    04. js/terrain.js       -> Heightfield chunks, mud viscosity maps, rock
+                               screes, river crossings, instanced wind foliage.
+    05. js/physics.js       -> Cannon-es world, raycast suspension solver,
+                               Pacejka-lite tire forces, sinkage, rollover.
+    06. js/vehicle.js       -> Articulated 4x4 chassis, solid axles, driveshafts,
+                               headlamps, brake/reverse lamps, articulated wheels.
+    07. js/weather.js       -> Storm sky dome, lightning/thunder, precipitation,
+                               fog fronts, dynamic windshield rain shaders.
+    08. js/audio.js         -> Procedural Web Audio diesel/turbo/wastegate, tire
+                               surface slip, chassis creaks, winch, CB squelch.
+    09. js/recovery.js      -> High-lift jack kinematics, winch anchors, spare
+                               tire swap & air compressor, patch kit, tow rig.
+    10. js/contracts.js     -> Story radio queue, randomized cargo contracts,
+                               fragility physics, payouts, garage economy.
+    11. js/network.js       -> PeerJS WebRTC P2P lobby, snapshot interpolation,
+                               host-authoritative manifests, co-op winch lines.
+    12. js/main.js          -> Master fixed-timestep loop attaching via
+                               window.TIMBERLINE_UI.registerEngine(controller).
+
+  ENGINE INTEGRATION CONTRACT (window.TIMBERLINE_UI):
+    registerEngine(controller)        -> Bind live engine action callbacks.
+    updateTelemetry(snapshot)         -> Push full physics/vehicle telemetry.
+    pushRadioTransmission(entry)      -> Append CB radio dispatch transmission.
+    setContracts(active, pool)        -> Update active & available contracts.
+    setLobbyState(state)              -> Sync PeerJS host/join/roster state.
+    setMenuVisible(visible)           -> Show or hide the Main Menu overlay.
+    setRecoveryOpen(open)             -> Open or close the Tab radial menu.
+    setSettingsOpen(open)             -> Open or close Graphics Optimizer modal.
+    showTowConfirmation(payload)      -> Open dynamic wrecker fee confirmation.
+    setTireSwapState(state)           -> Update roadside wheel swap progress.
+    setJackState(state)               -> Update high-lift jack upright progress.
+    setPatchState(state)              -> Update engine patch kit progress.
+    showToast(message, severity)      -> Trigger non-blocking status toast.
+    getGraphicsSettings()             -> Read persisted graphics configuration.
+    getUnits()                        -> Read 'metric' or 'imperial' unit mode.
+  ==============================================================================
+  -->
+
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Native ES Module Import Maps (Zero npm, zero build step) -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+      "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/+esm",
+      "peerjs": "https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm"
+    }
+  }
+  </script>
+
+  <!-- Machine-readable 12-file module manifest -->
+  <script id="timberline-manifest" type="application/json">
+  {
+    "name": "Timberline Rig",
+    "version": "1.0.0",
+    "architecture": "12-file-zero-build-esm",
+    "entry": "./js/main.js",
+    "dependencies": {
+      "three": "0.170.0",
+      "cannon-es": "0.20.0",
+      "peerjs": "1.5.5"
+    },
+    "modules": [
+      "index.html",
+      "js/config.js",
+      "js/graphics.js",
+      "js/terrain.js",
+      "js/physics.js",
+      "js/vehicle.js",
+      "js/weather.js",
+      "js/audio.js",
+      "js/recovery.js",
+      "js/contracts.js",
+      "js/network.js",
+      "js/main.js"
+    ]
+  }
+  </script>
+
+  <style>
+    /* =========================================================================
+       1. DESIGN TOKENS — ANODIZED STEEL, CARBON MATTE & AMBER INSTRUMENTATION
+       ========================================================================= */
+    :root {
+      --bg-void: #070a0e;
+      --bg-surface: rgba(10, 15, 21, 0.80);
+      --bg-surface-solid: rgba(11, 16, 23, 0.96);
+      --bg-surface-elev: rgba(18, 25, 34, 0.90);
+      --bg-inset: rgba(5, 8, 12, 0.72);
+      --border-hairline: rgba(148, 163, 184, 0.16);
+      --border-steel: rgba(203, 213, 225, 0.28);
+      --border-amber: rgba(245, 158, 11, 0.56);
+      --border-crimson: rgba(239, 68, 68, 0.65);
+      --border-emerald: rgba(16, 185, 129, 0.55);
+
+      --amber: #f59e0b;
+      --amber-bright: #fbbf24;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --emerald: #10b981;
+      --emerald-bright: #34d399;
+      --emerald-soft: rgba(16, 185, 129, 0.16);
+      --cyan: #38bdf8;
+      --cyan-soft: rgba(56, 189, 248, 0.16);
+      --crimson: #ef4444;
+      --crimson-bright: #f87171;
+      --crimson-soft: rgba(239, 68, 68, 0.18);
+
+      --text-primary: #eef2f7;
+      --text-secondary: #a8b6c7;
+      --text-muted: #697a8e;
+
+      --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+      --font-display: 'Barlow Condensed', 'Inter', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+      --r-xs: 6px;
+      --r-sm: 9px;
+      --r-md: 13px;
+      --r-lg: 18px;
+      --r-xl: 24px;
+      --r-pill: 999px;
+
+      --blur-px: 14px;
+      --shadow-card: 0 14px 36px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+      --shadow-glow-amber: 0 0 22px rgba(245, 158, 11, 0.24);
+      --shadow-glow-red: 0 0 22px rgba(239, 68, 68, 0.36);
+      --shadow-glow-green: 0 0 18px rgba(16, 185, 129, 0.24);
+
+      --z-canvas: 0;
+      --z-glass: 2;
+      --z-crack: 3;
+      --z-vignette: 4;
+      --z-hud: 10;
+      --z-radial: 30;
+      --z-modal: 40;
+      --z-menu: 50;
+      --z-confirm: 60;
+      --z-toast: 70;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-void);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      touch-action: manipulation;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      background: transparent;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: 2px solid var(--amber-bright);
+      outline-offset: 2px;
+    }
+
+    .hidden { display: none !important; }
+    .font-display { font-family: var(--font-display); }
+    .font-mono { font-family: var(--font-mono); }
+
+    /* Thin dark cockpit scrollbars */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(5, 8, 12, 0.5); }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.34); border-radius: 99px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--amber); }
+
+    /* Glass instrument panel utility + Chromebook perf-mode override */
+    .panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--r-lg);
+      box-shadow: var(--shadow-card);
+      backdrop-filter: blur(var(--blur-px)) saturate(1.16);
+      -webkit-backdrop-filter: blur(var(--blur-px)) saturate(1.16);
+    }
+
+    body.perf-mode .panel,
+    body.perf-mode .modal-scrim,
+    body.perf-mode #radial-overlay {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      background-color: var(--bg-surface-solid);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: var(--r-pill);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      border: 1px solid var(--border-hairline);
+      background: rgba(15, 23, 32, 0.72);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .badge-amber { border-color: var(--border-amber); background: var(--amber-soft); color: var(--amber-bright); }
+    .badge-green { border-color: var(--border-emerald); background: var(--emerald-soft); color: var(--emerald-bright); }
+    .badge-red { border-color: var(--border-crimson); background: var(--crimson-soft); color: var(--crimson-bright); }
+    .badge-cyan { border-color: rgba(56, 189, 248, 0.5); background: var(--cyan-soft); color: var(--cyan); }
+
+    /* Tactile industrial buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 9px 15px;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--border-steel);
+      background: linear-gradient(180deg, rgba(31, 41, 55, 0.92), rgba(15, 23, 32, 0.96));
+      color: var(--text-primary);
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 13.5px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    }
+    .btn:hover:not(:disabled) {
+      border-color: var(--border-amber);
+      transform: translateY(-1px);
+    }
+    .btn:active:not(:disabled) {
+      transform: translateY(0px) scale(0.985);
+    }
+    .btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      border-color: rgba(251, 191, 36, 0.72);
+      background: linear-gradient(180deg, #f59e0b 0%, #b45309 100%);
+      color: #0b0e12;
+      box-shadow: 0 6px 22px rgba(245, 158, 11, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
+      border-color: #fde68a;
+    }
+
+    .btn-danger {
+      border-color: rgba(248, 113, 113, 0.72);
+      background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
+      color: #fff5f5;
+      box-shadow: 0 6px 20px rgba(220, 38, 38, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    }
+    .btn-emerald {
+      border-color: rgba(52, 211, 153, 0.65);
+      background: linear-gradient(180deg, #059669 0%, #065f46 100%);
+      color: #ecfdf5;
+    }
+    .btn-sm {
+      padding: 6px 10px;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      border-radius: var(--r-xs);
+    }
+    .btn-chip {
+      padding: 5px 9px;
+      border-radius: var(--r-xs);
+      border: 1px solid var(--border-hairline);
+      background: rgba(12, 18, 26, 0.85);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      transition: all 0.14s ease;
+    }
+    .btn-chip:hover { border-color: var(--border-steel); color: var(--text-primary); }
+    .btn-chip.active {
+      border-color: var(--border-amber);
+      background: var(--amber-soft);
+      color: var(--amber-bright);
+      box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.25);
+    }
+    .btn-chip.active-red {
+      border-color: var(--border-crimson);
+      background: var(--crimson-soft);
+      color: var(--crimson-bright);
+    }
+    .btn-chip.active-green {
+      border-color: var(--border-emerald);
+      background: var(--emerald-soft);
+      color: var(--emerald-bright);
+    }
+
+    /* Keyframe telemetry animations */
+    @keyframes pulseWarn {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.42; }
+    }
+    @keyframes pulseRing {
+      0% { stroke-opacity: 0.9; transform: scale(1); }
+      100% { stroke-opacity: 0; transform: scale(1.18); }
+    }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(14px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes scanlineShift {
+      0% { background-position: 0 0; }
+      100% { background-position: 0 120px; }
+    }
+
+    .blink-warn { animation: pulseWarn 0.95s ease-in-out infinite; }
+
+    /* =========================================================================
+       2. VIEWPORT LAYERS (WEBGL HOST, GLASS SHADER OVERLAY, CRACKS, VIGNETTE)
+       ========================================================================= */
+    #game-canvas,
+    #rain-glass-canvas,
+    #crack-overlay-svg,
+    #vignette-layer,
+    #dirt-vignette-layer,
+    #screen-flash-layer {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    #game-canvas {
+      z-index: var(--z-canvas);
+      background:
+        radial-gradient(ellipse at 50% 24%, rgba(30, 44, 58, 0.55) 0%, rgba(11, 16, 22, 0.94) 62%, #06090d 100%),
+        repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.015) 0px, rgba(255, 255, 255, 0.015) 1px, transparent 1px, transparent 48px),
+        repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.015) 0px, rgba(255, 255, 255, 0.015) 1px, transparent 1px, transparent 48px);
+    }
+    #rain-glass-canvas { z-index: var(--z-glass); pointer-events: none; }
+    #crack-overlay-svg { z-index: var(--z-crack); pointer-events: none; opacity: 0; transition: opacity 0.25s ease; }
+
+    #dirt-vignette-layer {
+      z-index: var(--z-crack);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+      background:
+        radial-gradient(ellipse at 12% 88%, rgba(74, 53, 32, 0.92) 0%, rgba(74, 53, 32, 0) 44%),
+        radial-gradient(ellipse at 88% 92%, rgba(65, 45, 27, 0.94) 0%, rgba(65, 45, 27, 0) 46%),
+        radial-gradient(ellipse at 50% 0%, rgba(56, 40, 26, 0.6) 0%, rgba(56, 40, 26, 0) 36%),
+        radial-gradient(ellipse at 50% 50%, rgba(70, 52, 34, 0) 35%, rgba(54, 38, 22, 0.85) 100%);
+    }
+
+    #vignette-layer {
+      z-index: var(--z-vignette);
+      pointer-events: none;
+      background: radial-gradient(ellipse at 50% 48%, rgba(0, 0, 0, 0) 46%, rgba(4, 7, 11, 0.64) 100%);
+    }
+
+    #screen-flash-layer {
+      z-index: var(--z-vignette);
+      pointer-events: none;
+      opacity: 0;
+      background: #dc2626;
+      transition: opacity 0.15s ease;
+    }
+
+    /* =========================================================================
+       3. PRIMARY HUD LAYER & RESPONSIVE GRID
+       ========================================================================= */
+    #hud-root {
+      position: fixed;
+      inset: 0;
+      z-index: var(--z-hud);
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 12px 14px;
+      gap: 10px;
+      transition: opacity 0.25s ease;
+    }
+    #hud-root.hud-dimmed { opacity: 0.24; }
+    .interactive { pointer-events: auto; }
+
+    /* Top Bar: Radio/Contract | Compass | Telemetry/Schematic */
+    .hud-top-row {
+      display: grid;
+      grid-template-columns: minmax(255px, 315px) minmax(260px, 1fr) minmax(248px, 295px);
+      align-items: start;
+      gap: 12px;
+      width: 100%;
+    }
+
+    /* Top-Center GPS Bearing Compass & Utility Controls */
+    .hud-center-top {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .compass-wrap {
+      width: min(100%, 470px);
+      padding: 6px 10px 7px;
+      border-radius: var(--r-pill);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .compass-tape-viewport {
+      position: relative;
+      height: 22px;
+      overflow: hidden;
+      mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+    }
+
+    .compass-center-caret {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 0;
+      height: 0;
+      border-left: 5px solid transparent;
+      border-right: 5px solid transparent;
+      border-top: 6px solid var(--amber-bright);
+      z-index: 3;
+    }
+
+    .compass-track {
+      position: relative;
+      height: 100%;
+      width: 100%;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--text-secondary);
+    }
+
+    .compass-tick {
+      position: absolute;
+      top: 3px;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
+      pointer-events: none;
+    }
+    .compass-tick-mark {
+      width: 1px;
+      height: 5px;
+      background: rgba(203, 213, 225, 0.35);
+    }
+    .compass-tick.cardinal .compass-tick-mark {
+      height: 7px;
+      width: 1.5px;
+      background: var(--amber-bright);
+    }
+    .compass-tick.cardinal span {
+      color: var(--text-primary);
+      font-weight: 700;
+    }
+
+    .compass-pip {
+      position: absolute;
+      top: 2px;
+      transform: translateX(-50%);
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      z-index: 2;
+      box-shadow: 0 0 8px currentColor;
+    }
+    .compass-pip.dest { background: var(--amber-bright); color: var(--amber-bright); }
+    .compass-pip.garage { background: var(--emerald-bright); color: var(--emerald-bright); }
+    .compass-pip.anchor { background: var(--cyan); color: var(--cyan); }
+
+    .compass-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 3px;
+      padding: 0 8px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-secondary);
+    }
+    .compass-hdg {
+      color: var(--amber-bright);
+      font-weight: 700;
+      font-size: 11px;
+    }
+
+    .util-pill-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .util-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: var(--r-pill);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      border: 1px solid var(--border-hairline);
+      background: rgba(10, 15, 21, 0.78);
+      transition: all 0.14s ease;
+    }
+    .util-pill:hover {
+      border-color: var(--border-amber);
+      color: var(--text-primary);
+    }
+    .util-pill strong { color: var(--amber-bright); }
+
+    /* Dynamic Alert Strip */
+    #alert-banner-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      min-height: 20px;
+    }
+    .alert-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 11px;
+      border-radius: var(--r-pill);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      border: 1px solid var(--border-crimson);
+      background: rgba(127, 29, 29, 0.88);
+      color: #fee2e2;
+      box-shadow: var(--shadow-glow-red);
+      animation: pulseWarn 0.9s ease-in-out infinite;
+    }
+    .alert-chip.warn {
+      border-color: var(--border-amber);
+      background: rgba(120, 53, 15, 0.88);
+      color: #fef3c7;
+      box-shadow: var(--shadow-glow-amber);
+    }
+
+    /* =========================================================================
+       4. DISPATCH RADIO & CONTRACT TERMINAL (TOP-LEFT)
+       ========================================================================= */
+    .terminal-card {
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .panel-kicker {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--amber-bright);
+    }
+    .panel-title {
+      font-family: var(--font-display);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-primary);
+      line-height: 1;
+    }
+
+    .signal-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 11px;
+    }
+    .signal-bar {
+      width: 3px;
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 1px;
+    }
+    .signal-bar.lit { background: var(--emerald-bright); }
+    .signal-bar:nth-child(1) { height: 4px; }
+    .signal-bar:nth-child(2) { height: 6px; }
+    .signal-bar:nth-child(3) { height: 8px; }
+    .signal-bar:nth-child(4) { height: 11px; }
+
+    .tab-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      background: var(--bg-inset);
+      padding: 3px;
+      border-radius: var(--r-xs);
+      border: 1px solid var(--border-hairline);
+    }
+    .tab-btn {
+      padding: 4px 6px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      transition: all 0.12s ease;
+    }
+    .tab-btn.active {
+      background: rgba(245, 158, 11, 0.2);
+      color: var(--amber-bright);
+    }
+
+    /* Contract Manifest */
+    .contract-box {
+      background: var(--bg-inset);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: var(--r-sm);
+      padding: 8px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .contract-route {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-secondary);
+    }
+    .contract-route strong { color: var(--text-primary); }
+    .contract-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px 8px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+    }
+    .kv-label {
+      font-size: 8.5px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      display: block;
+    }
+    .kv-val {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+    .kv-val.amber { color: var(--amber-bright); }
+    .kv-val.emerald { color: var(--emerald-bright); }
+    .kv-val.red { color: var(--crimson-bright); }
+
+    .meter-track {
+      width: 100%;
+      height: 5px;
+      border-radius: 99px;
+      background: rgba(30, 41, 59, 0.85);
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      border-radius: 99px;
+      background: var(--emerald);
+      transition: width 0.25s ease, background-color 0.25s ease;
+    }
+    .meter-fill.amber { background: var(--amber); }
+    .meter-fill.red { background: var(--crimson); }
+    .meter-fill.cyan { background: var(--cyan); }
+
+    /* CB Radio Log */
+    .radio-log {
+      max-height: 132px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-right: 2px;
+    }
+    .radio-entry {
+      background: var(--bg-inset);
+      border-left: 2px solid var(--amber);
+      border-radius: 0 var(--r-xs) var(--r-xs) 0;
+      padding: 6px 8px;
+      font-size: 11px;
+      line-height: 1.36;
+    }
+    .radio-entry.story { border-left-color: var(--cyan); }
+    .radio-entry.alert { border-left-color: var(--crimson); }
+    .radio-entry-head {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+    .radio-entry-head strong { color: var(--amber-bright); }
+    .radio-entry.story .radio-entry-head strong { color: var(--cyan); }
+    .radio-entry.alert .radio-entry-head strong { color: var(--crimson-bright); }
+
+    .radio-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .board-list {
+      max-height: 168px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .board-item {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--r-sm);
+      padding: 7px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .board-item-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    /* =========================================================================
+       5. VEHICLE TELEMETRY & DAMAGE SCHEMATIC (TOP-RIGHT)
+       ========================================================================= */
+    .schematic-card {
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .schematic-stage {
+      position: relative;
+      background:
+        radial-gradient(circle at 50% 50%, rgba(24, 34, 46, 0.55) 0%, rgba(5, 8, 12, 0.85) 100%);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--r-md);
+      padding: 6px 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #truck-schematic-svg {
+      width: 100%;
+      height: auto;
+      max-width: 248px;
+      display: block;
+    }
+
+    .wheel-telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 5px;
+    }
+    .wheel-pill {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--r-xs);
+      padding: 5px 7px;
+      font-family: var(--font-mono);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .wheel-pill.blowout {
+      border-color: var(--border-crimson);
+      background: rgba(127, 29, 29, 0.34);
+      animation: pulseWarn 0.9s ease-in-out infinite;
+    }
+    .wheel-pill.low-psi {
+      border-color: var(--border-amber);
+      background: rgba(120, 53, 15, 0.24);
+    }
+    .wheel-pill-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9.5px;
+      font-weight: 700;
+    }
+    .wheel-pill-sub {
+      display: flex;
+      justify-content: space-between;
+      font-size: 8.5px;
+      color: var(--text-muted);
+    }
+
+    .damage-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+    .damage-mini {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--r-xs);
+      padding: 5px 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-family: var(--font-mono);
+    }
+    .damage-mini-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9.5px;
+      font-weight: 600;
+    }
+
+    /* =========================================================================
+       6. BOTTOM INSTRUMENT DECK: FLUIDS | TACH/GEAR/SPEED | WINCH & QUICK DECK
+       ========================================================================= */
+    .hud-bottom-row {
+      display: grid;
+      grid-template-columns: minmax(215px, 270px) minmax(400px, 560px) minmax(215px, 270px);
+      align-items: end;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+    }
+
+    /* Secondary Systems & Fluids (Bottom-Left) */
+    .fluids-card {
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .fluid-top-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .coolant-dial-wrap {
+      width: 78px;
+      height: 68px;
+      flex-shrink: 0;
+    }
+
+    .inclinometer-wrap {
+      width: 72px;
+      height: 72px;
+      flex-shrink: 0;
+      position: relative;
+      border-radius: 50%;
+      border: 1px solid var(--border-steel);
+      background: radial-gradient(circle, rgba(22, 34, 46, 0.92), rgba(7, 11, 16, 0.98));
+      overflow: hidden;
+    }
+
+    .fluid-bars {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+    .fluid-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-family: var(--font-mono);
+    }
+    .fluid-item-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9.5px;
+      font-weight: 600;
+    }
+    .micro-metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      padding-top: 5px;
+      border-top: 1px solid var(--border-hairline);
+      font-family: var(--font-mono);
+      text-align: center;
+    }
+    .micro-metric {
+      background: var(--bg-inset);
+      border-radius: var(--r-xs);
+      padding: 4px 3px;
+      border: 1px solid rgba(148, 163, 184, 0.1);
+    }
+    .micro-metric .label {
+      display: block;
+      font-size: 7.5px;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+    .micro-metric .val {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    /* Center Primary Analog Instrument Cluster */
+    .cluster-card {
+      padding: 10px 14px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      justify-self: center;
+      width: 100%;
+    }
+
+    .shift-light-bar {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 4px;
+      padding: 0 28px;
+    }
+    .shift-led {
+      height: 4px;
+      border-radius: 99px;
+      background: rgba(30, 41, 59, 0.78);
+      transition: background-color 0.08s ease, box-shadow 0.08s ease;
+    }
+    .shift-led.lit-g { background: var(--emerald-bright); box-shadow: 0 0 8px var(--emerald); }
+    .shift-led.lit-a { background: var(--amber-bright); box-shadow: 0 0 8px var(--amber); }
+    .shift-led.lit-r { background: var(--crimson-bright); box-shadow: 0 0 10px var(--crimson); }
+
+    .cluster-main-grid {
+      display: grid;
+      grid-template-columns: 1fr 128px 1fr;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dial-shell {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+    .dial-svg {
+      width: 100%;
+      max-width: 186px;
+      height: auto;
+      display: block;
+      filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.65));
+    }
+
+    .gauge-needle {
+      transition: transform 0.08s cubic-bezier(0.22, 0.8, 0.32, 1);
+      transform-origin: 130px 130px;
+    }
+
+    /* Center Drivetrain LCD Matrix (Gear, Transfer Case, Diff Locks) */
+    .drivetrain-lcd {
+      background: linear-gradient(180deg, rgba(6, 10, 14, 0.96), rgba(12, 18, 26, 0.94));
+      border: 1px solid var(--border-steel);
+      border-radius: var(--r-md);
+      padding: 8px 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.78);
+    }
+
+    .gear-readout-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+    }
+    .gear-box {
+      font-family: var(--font-display);
+      font-size: 46px;
+      font-weight: 800;
+      line-height: 0.92;
+      color: var(--amber-bright);
+      text-shadow: 0 0 18px rgba(245, 158, 11, 0.38);
+      min-width: 34px;
+      text-align: center;
+    }
+    .gear-box.reverse { color: var(--crimson-bright); text-shadow: 0 0 16px rgba(239, 68, 68, 0.45); }
+    .gear-box.neutral { color: var(--emerald-bright); text-shadow: 0 0 16px rgba(16, 185, 129, 0.4); }
+
+    .gear-strip {
+      display: flex;
+      justify-content: center;
+      gap: 2px;
+      width: 100%;
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      color: var(--text-muted);
+    }
+    .gear-pip {
+      padding: 1px 3.5px;
+      border-radius: 3px;
+      background: rgba(30, 41, 59, 0.4);
+    }
+    .gear-pip.active {
+      background: var(--amber);
+      color: #080c10;
+      font-weight: 700;
+    }
+
+    .tcase-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 3px;
+      width: 100%;
+    }
+    .tcase-btn {
+      padding: 3px 0;
+      border-radius: 4px;
+      border: 1px solid var(--border-hairline);
+      background: rgba(15, 23, 32, 0.9);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+      transition: all 0.14s ease;
+    }
+    .tcase-btn.active {
+      border-color: var(--border-amber);
+      background: var(--amber-soft);
+      color: var(--amber-bright);
+    }
+    .tcase-btn.active-low {
+      border-color: var(--border-crimson);
+      background: var(--crimson-soft);
+      color: var(--crimson-bright);
+    }
+
+    .diff-lock-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 4px;
+      width: 100%;
+    }
+    .diff-btn {
+      padding: 3px 4px;
+      border-radius: 4px;
+      border: 1px solid var(--border-hairline);
+      background: rgba(15, 23, 32, 0.9);
+      font-family: var(--font-mono);
+      font-size: 8px;
+      font-weight: 700;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+    }
+    .diff-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: rgba(148, 163, 184, 0.3);
+    }
+    .diff-btn.locked {
+      border-color: var(--border-amber);
+      background: var(--amber-soft);
+      color: var(--amber-bright);
+    }
+    .diff-btn.locked .diff-dot {
+      background: var(--amber-bright);
+      box-shadow: 0 0 6px var(--amber);
+    }
+
+    /* Tell-Tale Warning Lamp Bar */
+    .telltale-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding-top: 4px;
+      border-top: 1px solid var(--border-hairline);
+    }
+    .lamp {
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(15, 23, 32, 0.55);
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      color: rgba(100, 116, 139, 0.55);
+      text-transform: uppercase;
+      transition: all 0.15s ease;
+    }
+    .lamp.on-amber {
+      color: var(--amber-bright);
+      border-color: var(--border-amber);
+      background: rgba(245, 158, 11, 0.18);
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.25);
+    }
+    .lamp.on-red {
+      color: #fecaca;
+      border-color: var(--border-crimson);
+      background: rgba(220, 38, 38, 0.28);
+      box-shadow: 0 0 12px rgba(239, 68, 68, 0.42);
+      animation: pulseWarn 0.9s ease-in-out infinite;
+    }
+    .lamp.on-green {
+      color: var(--emerald-bright);
+      border-color: var(--border-emerald);
+      background: rgba(16, 185, 129, 0.18);
+    }
+    .lamp.on-cyan {
+      color: var(--cyan);
+      border-color: rgba(56, 189, 248, 0.6);
+      background: rgba(56, 189, 248, 0.18);
+    }
+
+    /* Bottom-Right Winch & Quick Controls Card */
+    .quick-deck-card {
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .winch-panel {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--r-sm);
+      padding: 7px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-family: var(--font-mono);
+    }
+    .winch-panel.attached {
+      border-color: rgba(56, 189, 248, 0.56);
+      box-shadow: inset 0 0 14px rgba(56, 189, 248, 0.12);
+    }
+    .quick-btn-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 5px;
+    }
+
+    .cash-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 5px 8px;
+      border-radius: var(--r-xs);
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+    .cash-bar strong { color: var(--emerald-bright); font-size: 13px; }
+
+    /* =========================================================================
+       7. OFF-ROAD RECOVERY & REPAIR RADIAL MENU (TAB)
+       ========================================================================= */
+    #radial-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: var(--z-radial);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(5, 8, 12, 0.72);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      padding: 16px;
+    }
+
+    .radial-layout {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      width: 100%;
+      max-width: 1060px;
+    }
+
+    .radial-wheel {
+      position: relative;
+      width: 490px;
+      height: 490px;
+      flex-shrink: 0;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(16, 24, 34, 0.55) 0%, rgba(10, 15, 22, 0.88) 64%, rgba(7, 10, 14, 0) 72%);
+    }
+
+    .radial-ring-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .radial-hub {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 138px;
+      height: 138px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, rgba(17, 24, 34, 0.96), rgba(9, 13, 19, 0.98));
+      border: 2px solid var(--border-amber);
+      box-shadow: 0 0 38px rgba(0, 0, 0, 0.78), 0 0 24px rgba(245, 158, 11, 0.2);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 12px;
+      gap: 4px;
+    }
+
+    .radial-spoke-btn {
+      position: absolute;
+      width: 128px;
+      min-height: 78px;
+      padding: 9px 9px;
+      transform: translate(-50%, -50%);
+      border-radius: var(--r-md);
+      background: linear-gradient(180deg, rgba(20, 28, 39, 0.95), rgba(11, 16, 23, 0.97));
+      border: 1px solid var(--border-steel);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 3px;
+      transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .radial-spoke-btn:hover,
+    .radial-spoke-btn.selected {
+      border-color: var(--border-amber);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.7), var(--shadow-glow-amber);
+      transform: translate(-50%, -50%) scale(1.06);
+    }
+    .radial-spoke-btn.danger { border-color: rgba(239, 68, 68, 0.5); }
+    .radial-spoke-btn.danger:hover,
+    .radial-spoke-btn.danger.selected {
+      border-color: var(--border-crimson);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.7), var(--shadow-glow-red);
+    }
+    .radial-spoke-icon {
+      width: 22px;
+      height: 22px;
+      color: var(--amber-bright);
+    }
+    .radial-spoke-btn.danger .radial-spoke-icon { color: var(--crimson-bright); }
+    .radial-spoke-title {
+      font-family: var(--font-display);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      line-height: 1.05;
+    }
+    .radial-spoke-sub {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--text-secondary);
+    }
+
+    .radial-inspector {
+      width: 340px;
+      max-height: 82vh;
+      overflow-y: auto;
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .tire-select-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .tire-slot-btn {
+      padding: 10px 9px;
+      border-radius: var(--r-sm);
+      background: var(--bg-inset);
+      border: 1px solid var(--border-hairline);
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-family: var(--font-mono);
+      transition: all 0.14s ease;
+    }
+    .tire-slot-btn:hover { border-color: var(--border-amber); }
+    .tire-slot-btn.active { border-color: var(--border-amber); background: var(--amber-soft); }
+    .tire-slot-btn.blown { border-color: var(--border-crimson); background: var(--crimson-soft); }
+
+    /* =========================================================================
+       8. MODALS: MAIN MENU, CO-OP LOBBY, GRAPHICS OPTIMIZER, TOW CONFIRM
+       ========================================================================= */
+    .modal-scrim {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(5, 8, 12, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    #main-menu-overlay {
+      z-index: var(--z-menu);
+      background:
+        radial-gradient(ellipse at 18% 20%, rgba(245, 158, 11, 0.11) 0%, transparent 45%),
+        radial-gradient(ellipse at 82% 85%, rgba(56, 189, 248, 0.08) 0%, transparent 48%),
+        linear-gradient(180deg, rgba(6, 9, 13, 0.88) 0%, rgba(8, 12, 17, 0.96) 100%);
+    }
+    #settings-modal { z-index: var(--z-modal); }
+    #tow-confirm-modal { z-index: var(--z-confirm); }
+
+    .menu-shell {
+      width: min(100%, 1080px);
+      max-height: 92vh;
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 18px;
+      padding: 24px;
+    }
+
+    .brand-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--amber-bright);
+      margin-bottom: 10px;
+    }
+    .brand-title {
+      font-family: var(--font-display);
+      font-size: clamp(44px, 6.2vw, 72px);
+      font-weight: 800;
+      line-height: 0.9;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 62%, #94a3b8 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      margin-bottom: 10px;
+    }
+    .brand-sub {
+      color: var(--text-secondary);
+      font-size: 13.5px;
+      max-width: 470px;
+      line-height: 1.5;
+      margin-bottom: 20px;
+    }
+
+    .menu-card-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .coop-box {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--r-md);
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .input-group {
+      display: flex;
+      gap: 8px;
+    }
+    .text-input,
+    .select-input {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--border-steel);
+      background: rgba(7, 10, 15, 0.92);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      outline: none;
+    }
+    .text-input:focus,
+    .select-input:focus {
+      border-color: var(--amber);
+    }
+
+    .room-code-display {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 12px;
+      border-radius: var(--r-sm);
+      border: 1px dashed var(--border-amber);
+      background: rgba(245, 158, 11, 0.08);
+      font-family: var(--font-mono);
+    }
+    .room-code-value {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.2em;
+      color: var(--amber-bright);
+    }
+
+    .peer-roster {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    .peer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      border-radius: var(--r-xs);
+      background: rgba(18, 25, 34, 0.85);
+      border: 1px solid var(--border-hairline);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+    }
+
+    /* Graphics Optimizer Modal */
+    .settings-shell {
+      width: min(100%, 780px);
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 7px;
+    }
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px 16px;
+    }
+    .setting-field {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--r-sm);
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .setting-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .setting-label-row strong { color: var(--amber-bright); }
+
+    input[type="range"].sim-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 99px;
+      background: rgba(51, 65, 85, 0.9);
+      outline: none;
+    }
+    input[type="range"].sim-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: var(--amber-bright);
+      border: 2px solid #0b0e12;
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.5);
+      cursor: pointer;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+    }
+
+    .budget-bar-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      background: rgba(5, 8, 12, 0.65);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--r-sm);
+      padding: 9px 11px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+    }
+
+    /* Emergency Tow Confirmation Modal */
+    .confirm-shell {
+      width: min(100%, 440px);
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      border-color: var(--border-crimson);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85), var(--shadow-glow-red);
+    }
+    .tow-ledger {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--r-sm);
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    .tow-ledger-row {
+      display: flex;
+      justify-content: space-between;
+      color: var(--text-secondary);
+    }
+    .tow-ledger-row.total {
+      border-top: 1px solid var(--border-hairline);
+      padding-top: 7px;
+      margin-top: 2px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    /* Controls Reference Grid inside Main Menu */
+    .keybind-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 5px 10px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-secondary);
+    }
+    .kbd {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border-steel);
+      background: rgba(18, 25, 34, 0.9);
+      color: var(--amber-bright);
+      font-weight: 700;
+      font-size: 9.5px;
+      margin-right: 4px;
+    }
+
+    /* Toast Notification Stack */
+    #toast-stack {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: var(--z-toast);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      pointer-events: none;
+      width: min(92vw, 480px);
+    }
+    .toast {
+      padding: 8px 15px;
+      border-radius: var(--r-pill);
+      border: 1px solid var(--border-steel);
+      background: rgba(10, 15, 22, 0.94);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.72);
+      animation: toastIn 0.2s ease;
+    }
+    .toast.amber { border-color: var(--border-amber); color: var(--amber-bright); }
+    .toast.red { border-color: var(--border-crimson); color: #fecaca; background: rgba(69, 10, 10, 0.94); }
+    .toast.green { border-color: var(--border-emerald); color: var(--emerald-bright); }
+
+    /* Mobile Touch Deck (visible only on coarse-pointer small screens) */
+    #touch-controls {
+      display: none;
+      position: fixed;
+      inset-inline: 10px;
+      bottom: 12px;
+      z-index: 20;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+    .touch-pad {
+      display: flex;
+      gap: 8px;
+      pointer-events: auto;
+    }
+    .touch-btn {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      border: 1px solid var(--border-steel);
+      background: rgba(12, 18, 26, 0.78);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    /* =========================================================================
+       9. RESPONSIVE BREAKPOINTS (TABLET, PHONE, CHROMEBOOK)
+       ========================================================================= */
+    @media (max-width: 1140px) {
+      .hud-top-row {
+        grid-template-columns: minmax(220px, 270px) 1fr minmax(210px, 250px);
+      }
+      .hud-bottom-row {
+        grid-template-columns: minmax(195px, 225px) 1fr minmax(195px, 225px);
+      }
+      .cluster-main-grid {
+        grid-template-columns: 1fr 112px 1fr;
+      }
+    }
+
+    @media (max-width: 920px) {
+      .menu-shell { grid-template-columns: 1fr; padding: 18px; }
+      .hud-top-row {
+        grid-template-columns: 1fr;
+      }
+      .terminal-card, .schematic-card {
+        display: none;
+      }
+      body.mobile-show-terminal .terminal-card { display: flex; }
+      body.mobile-show-schematic .schematic-card { display: flex; }
+      .hud-bottom-row {
+        grid-template-columns: 1fr;
+      }
+      .fluids-card, .quick-deck-card { display: none; }
+      .cluster-card { max-width: 480px; }
+      .preset-grid { grid-template-columns: repeat(3, 1fr); }
+      .settings-grid { grid-template-columns: 1fr; }
+      .budget-bar-grid { grid-template-columns: repeat(2, 1fr); }
+      .radial-layout { flex-direction: column; max-height: 92vh; overflow-y: auto; }
+      .radial-inspector { width: min(100%, 420px); }
+    }
+
+    @media (max-width: 600px) {
+      .radial-wheel {
+        width: 100%;
+        height: auto;
+        border-radius: var(--r-lg);
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
+        background: none;
+        padding: 4px;
+      }
+      .radial-ring-svg, .radial-hub { display: none; }
+      .radial-spoke-btn {
+        position: static;
+        transform: none !important;
+        width: 100%;
+        min-height: 70px;
+      }
+      .cluster-main-grid {
+        grid-template-columns: 1fr 96px 1fr;
+      }
+      .gear-box { font-size: 36px; }
+    }
+
+    @media (pointer: coarse) and (max-width: 920px) {
+      #touch-controls { display: flex; }
+      #hud-root { padding-bottom: 76px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- =========================================================================
+       LAYER 0–4: WEBGL HOST CANVAS, RAIN GLASS SHADER HOST, CRACK SVG, VIGNETTE
+       ========================================================================= -->
+  <canvas id="game-canvas" aria-label="3D simulation viewport host"></canvas>
+  <canvas id="rain-glass-canvas" aria-hidden="true"></canvas>
+
+  <!-- Progressive Windshield Crack Vector Overlay (driven by telemetry crackPct) -->
+  <svg id="crack-overlay-svg" viewBox="0 0 1920 1080" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <filter id="crackGlow" x="-10%" y="-10%" width="120%" height="120%">
+        <feDropShadow dx="0" dy="0" stdDeviation="1.4" flood-color="#e2e8f0" flood-opacity="0.72" />
+      </filter>
+    </defs>
+    <g id="crack-stage-1" filter="url(#crackGlow)" fill="none" stroke="rgba(235, 244, 255, 0.72)" stroke-linecap="round" opacity="0">
+      <circle cx="370" cy="240" r="8" stroke-width="2" />
+      <path d="M370 240 L290 190 L215 155 M370 240 L430 165 L495 110 M370 240 L340 315 L295 390 M370 240 L458 286 L530 330 M370 240 L265 258 L175 275" stroke-width="1.8" />
+    </g>
+    <g id="crack-stage-2" filter="url(#crackGlow)" fill="none" stroke="rgba(235, 244, 255, 0.78)" stroke-linecap="round" opacity="0">
+      <path d="M430 165 L465 215 L458 286 M290 190 L265 258 L340 315 M495 110 L590 70 L660 20 M530 330 L645 360 L710 415" stroke-width="1.6" />
+      <circle cx="1510" cy="310" r="10" stroke-width="2.1" />
+      <path d="M1510 310 L1610 245 L1705 180 M1510 310 L1430 220 L1375 150 M1510 310 L1580 395 L1670 465 M1510 310 L1405 355 L1310 400" stroke-width="1.8" />
+    </g>
+    <g id="crack-stage-3" filter="url(#crackGlow)" fill="none" stroke="rgba(241, 245, 249, 0.85)" stroke-linecap="round" opacity="0">
+      <path d="M960 0 L920 110 L955 210 L895 340 L940 465 L865 620" stroke-width="2.2" />
+      <path d="M920 110 L790 160 L690 155 M955 210 L1085 265 L1210 250 M895 340 L765 385 L645 360 M1310 400 L1185 455 L1065 445" stroke-width="1.7" />
+      <path d="M215 155 L120 90 L40 12 M1670 465 L1790 540 L1890 610 M175 275 L70 335 L0 390" stroke-width="1.6" />
+    </g>
+  </svg>
+
+  <div id="dirt-vignette-layer" aria-hidden="true"></div>
+  <div id="vignette-layer" aria-hidden="true"></div>
+  <div id="screen-flash-layer" aria-hidden="true"></div>
+
+  <!-- =========================================================================
+       HUD ROOT — COMPLETE AUTOMOTIVE & OFF-ROAD SURVIVAL INSTRUMENTATION
+       ========================================================================= -->
+  <div id="hud-root" aria-label="Vehicle Head-Up Display">
+
+    <!-- ===================== TOP ROW ===================== -->
+    <div class="hud-top-row">
+
+      <!-- TOP-LEFT: DISPATCH RADIO & CONTRACT TERMINAL -->
+      <aside class="panel terminal-card interactive" aria-label="Dispatch Radio and Contract Terminal">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">CB CH-19 · Dispatch</div>
+            <div class="panel-title">Radio &amp; Contracts</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div class="signal-bars" id="radio-signal-bars" title="Signal Strength">
+              <span class="signal-bar lit"></span>
+              <span class="signal-bar lit"></span>
+              <span class="signal-bar lit"></span>
+              <span class="signal-bar"></span>
+            </div>
+            <button class="btn-chip" id="btn-radio-squelch" type="button" title="Toggle CB audio squelch">SQ</button>
+          </div>
+        </div>
+
+        <div class="tab-strip" role="tablist" aria-label="Terminal Views">
+          <button class="tab-btn active" role="tab" data-term-tab="contract" type="button">Manifest</button>
+          <button class="tab-btn" role="tab" data-term-tab="radio" type="button">Radio Log</button>
+          <button class="tab-btn" role="tab" data-term-tab="board" type="button">Board (<span id="board-count">3</span>)</button>
+        </div>
+
+        <!-- Tab 1: Active Randomized Cargo Contract -->
+        <div id="term-panel-contract" role="tabpanel">
+          <div class="contract-box" id="active-contract-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <span class="badge badge-amber" id="contract-id">TR-402</span>
+              <span class="badge badge-cyan" id="contract-category">TIMBER</span>
+            </div>
+            <div style="font-size:12.5px;font-weight:700;color:var(--text-primary);" id="contract-title">Kiln-Dried Cedar Beams</div>
+            <div class="contract-route">
+              <strong id="contract-origin">Alder Depot</strong>
+              <span style="color:var(--amber-bright);">→</span>
+              <strong id="contract-dest">North Ridge Mill</strong>
+            </div>
+            <div class="contract-grid">
+              <div><span class="kv-label">Cargo Weight</span><span class="kv-val" id="contract-weight">3,420 kg</span></div>
+              <div><span class="kv-label">Payout</span><span class="kv-val emerald" id="contract-payout">$1,850</span></div>
+              <div><span class="kv-label">Distance</span><span class="kv-val amber" id="contract-dist">4.6 km</span></div>
+              <div><span class="kv-label">Fragility Class</span><span class="kv-val" id="contract-frag-class">MEDIUM (38%)</span></div>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:9px;margin-bottom:3px;">
+                <span style="color:var(--text-muted);text-transform:uppercase;">Cargo Integrity</span>
+                <span id="contract-integrity-text" style="color:var(--emerald-bright);font-weight:700;">100%</span>
+              </div>
+              <div class="meter-track"><div class="meter-fill" id="contract-integrity-bar" style="width:100%;"></div></div>
+            </div>
+            <div style="display:flex;gap:6px;margin-top:2px;">
+              <button class="btn btn-sm" style="flex:1;" id="btn-contract-abandon" type="button">Abandon</button>
+              <button class="btn btn-sm btn-primary" style="flex:1;" id="btn-contract-reroll" type="button">Roll New</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Story & Dispatch Transmissions -->
+        <div id="term-panel-radio" class="hidden" role="tabpanel">
+          <div class="radio-log" id="radio-log-list" aria-live="polite"></div>
+          <div class="radio-actions" style="margin-top:6px;">
+            <button class="btn-chip" data-radio-reply="10-4" type="button">10-4 Copy</button>
+            <button class="btn-chip" data-radio-reply="ETA" type="button">Send ETA</button>
+            <button class="btn-chip" data-radio-reply="WEATHER" type="button">Wx Report</button>
+            <button class="btn-chip" data-radio-reply="MAYDAY" type="button">Mayday</button>
+          </div>
+        </div>
+
+        <!-- Tab 3: Randomized Contract Board -->
+        <div id="term-panel-board" class="hidden" role="tabpanel">
+          <div class="board-list" id="contract-board-list"></div>
+        </div>
+      </aside>
+
+      <!-- TOP-CENTER: GPS BEARING COMPASS, UTILITY BAR, ALERTS -->
+      <div class="hud-center-top">
+        <div class="panel compass-wrap" aria-label="GPS Bearing Compass">
+          <div class="compass-center-caret"></div>
+          <div class="compass-tape-viewport">
+            <div class="compass-track" id="compass-track"></div>
+          </div>
+          <div class="compass-meta">
+            <span><span style="color:var(--emerald-bright);">●</span> GARAGE <strong id="compass-garage-dist">0.0 km</strong></span>
+            <span class="compass-hdg" id="compass-heading">000° N</span>
+            <span><span style="color:var(--amber-bright);">●</span> DEST <strong id="compass-dest-brg">042°</strong></span>
+          </div>
+        </div>
+
+        <div class="util-pill-bar interactive">
+          <div class="util-pill" title="Frame Rate and Frame Time"><strong id="hud-fps">0</strong> FPS · <span id="hud-frametime">0.0</span> ms</div>
+          <div class="util-pill" id="hud-net-pill" title="Multiplayer Status">SOLO</div>
+          <div class="util-pill" id="hud-elev-pill" title="Elevation">ELEV <strong id="hud-elev">412m</strong></div>
+          <button class="util-pill" id="btn-hud-recovery" type="button" title="Recovery &amp; Repair Radial Menu (Tab)">RECOVERY [TAB]</button>
+          <button class="util-pill" id="btn-hud-settings" type="button" title="Graphics &amp; FPS Optimizer (O)">GFX [O]</button>
+          <button class="util-pill" id="btn-hud-menu" type="button" title="Main Menu &amp; Lobby (Esc)">MENU [ESC]</button>
+          <button class="util-pill" id="btn-mobile-term" type="button" style="display:none;">RADIO</button>
+          <button class="util-pill" id="btn-mobile-schem" type="button" style="display:none;">RIG</button>
+        </div>
+
+        <div id="alert-banner-strip" aria-live="assertive"></div>
+      </div>
+
+      <!-- TOP-RIGHT: LIVE VEHICLE TELEMETRY & DAMAGE SCHEMATIC -->
+      <aside class="panel schematic-card interactive" aria-label="Vehicle Telemetry and Damage Schematic">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">Chassis Bus · Live</div>
+            <div class="panel-title">Damage Schematic</div>
+          </div>
+          <span class="badge badge-green" id="chassis-status-badge">NOMINAL</span>
+        </div>
+
+        <div class="schematic-stage">
+          <svg id="truck-schematic-svg" viewBox="0 0 240 166" role="img" aria-label="Top-down 4x4 truck telemetry wireframe">
+            <defs>
+              <linearGradient id="cabGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="rgba(30,41,59,0.9)" />
+                <stop offset="100%" stop-color="rgba(15,23,32,0.95)" />
+              </linearGradient>
+            </defs>
+
+            <!-- Front winch & bull bar -->
+            <path d="M90 14 L150 14 L154 20 L86 20 Z" fill="rgba(51,65,85,0.75)" stroke="#64748b" stroke-width="1.2" />
+            <rect id="schem-winch-drum" x="108" y="11" width="24" height="5" rx="1.5" fill="#38bdf8" opacity="0.6" />
+
+            <!-- Ladder frame chassis rails -->
+            <line x1="100" y1="20" x2="100" y2="148" stroke="#475569" stroke-width="3" />
+            <line x1="140" y1="20" x2="140" y2="148" stroke="#475569" stroke-width="3" />
+            <line x1="100" y1="68" x2="140" y2="68" stroke="#334155" stroke-width="2" />
+            <line x1="100" y1="104" x2="140" y2="104" stroke="#334155" stroke-width="2" />
+
+            <!-- Axles & Center Driveshaft -->
+            <line id="schem-axle-f" x1="68" y1="44" x2="172" y2="44" stroke="#64748b" stroke-width="4" stroke-linecap="round" />
+            <line id="schem-axle-r" x1="68" y1="126" x2="172" y2="126" stroke="#64748b" stroke-width="4" stroke-linecap="round" />
+            <line x1="120" y1="44" x2="120" y2="126" stroke="#475569" stroke-width="3" />
+
+            <!-- Front & Rear Differential Housings -->
+            <circle id="schem-diff-f" cx="120" cy="44" r="6" fill="#0f172a" stroke="#64748b" stroke-width="1.8" />
+            <circle id="schem-tcase" cx="120" cy="83" r="6.5" fill="#0f172a" stroke="#f59e0b" stroke-width="1.8" />
+            <circle id="schem-diff-r" cx="120" cy="126" r="6" fill="#0f172a" stroke="#64748b" stroke-width="1.8" />
+
+            <!-- Truck Body Outline: Hood, Windshield, Cab, Flatbed -->
+            <rect x="86" y="20" width="68" height="38" rx="7" fill="url(#cabGrad)" stroke="#94a3b8" stroke-width="1.3" opacity="0.65" />
+            <rect id="schem-engine-block" x="104" y="26" width="32" height="24" rx="4" fill="rgba(16,185,129,0.28)" stroke="#10b981" stroke-width="1.8" />
+            <text x="120" y="41" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono" font-size="7.5" font-weight="700">ENG</text>
+
+            <!-- Windshield zone -->
+            <path id="schem-windshield" d="M90 58 L150 58 L146 67 L94 67 Z" fill="rgba(56,189,248,0.25)" stroke="#38bdf8" stroke-width="1.3" />
+            <!-- Cab -->
+            <rect x="84" y="67" width="72" height="34" rx="5" fill="rgba(15,23,32,0.52)" stroke="#94a3b8" stroke-width="1.3" />
+            <!-- Flatbed cargo deck -->
+            <rect x="82" y="103" width="76" height="47" rx="4" fill="rgba(15,23,32,0.45)" stroke="#64748b" stroke-width="1.3" />
+            <line x1="94" y1="106" x2="94" y2="147" stroke="rgba(100,116,139,0.35)" stroke-width="1" />
+            <line x1="146" y1="106" x2="146" y2="147" stroke="rgba(100,116,139,0.35)" stroke-width="1" />
+            <!-- Spare tire mount -->
+            <rect id="schem-spare" x="107" y="147" width="26" height="9" rx="3" fill="rgba(16,185,129,0.3)" stroke="#10b981" stroke-width="1.3" />
+
+            <!-- Suspension Struts (FL, FR, RL, RR) -->
+            <rect id="schem-susp-fl" x="77" y="34" width="6" height="20" rx="2" fill="#10b981" />
+            <rect id="schem-susp-fr" x="157" y="34" width="6" height="20" rx="2" fill="#10b981" />
+            <rect id="schem-susp-rl" x="77" y="116" width="6" height="20" rx="2" fill="#10b981" />
+            <rect id="schem-susp-rr" x="157" y="116" width="6" height="20" rx="2" fill="#10b981" />
+
+            <!-- 4 Articulated Wheels -->
+            <rect id="schem-tire-fl" x="55" y="29" width="17" height="30" rx="4" fill="rgba(16,185,129,0.28)" stroke="#10b981" stroke-width="2" />
+            <rect id="schem-tire-fr" x="168" y="29" width="17" height="30" rx="4" fill="rgba(16,185,129,0.28)" stroke="#10b981" stroke-width="2" />
+            <rect id="schem-tire-rl" x="55" y="111" width="17" height="30" rx="4" fill="rgba(16,185,129,0.28)" stroke="#10b981" stroke-width="2" />
+            <rect id="schem-tire-rr" x="168" y="111" width="17" height="30" rx="4" fill="rgba(16,185,129,0.28)" stroke="#10b981" stroke-width="2" />
+
+            <!-- Corner Labels & Inline PSI Tags -->
+            <text x="48" y="42" text-anchor="end" fill="#cbd5e1" font-family="JetBrains Mono" font-size="9" font-weight="700">FL</text>
+            <text id="schem-psi-fl" x="48" y="53" text-anchor="end" fill="#34d399" font-family="JetBrains Mono" font-size="9">35 PSI</text>
+
+            <text x="192" y="42" text-anchor="start" fill="#cbd5e1" font-family="JetBrains Mono" font-size="9" font-weight="700">FR</text>
+            <text id="schem-psi-fr" x="192" y="53" text-anchor="start" fill="#34d399" font-family="JetBrains Mono" font-size="9">35 PSI</text>
+
+            <text x="48" y="124" text-anchor="end" fill="#cbd5e1" font-family="JetBrains Mono" font-size="9" font-weight="700">RL</text>
+            <text id="schem-psi-rl" x="48" y="135" text-anchor="end" fill="#34d399" font-family="JetBrains Mono" font-size="9">35 PSI</text>
+
+            <text x="192" y="124" text-anchor="start" fill="#cbd5e1" font-family="JetBrains Mono" font-size="9" font-weight="700">RR</text>
+            <text id="schem-psi-rr" x="192" y="135" text-anchor="start" fill="#34d399" font-family="JetBrains Mono" font-size="9">35 PSI</text>
+          </svg>
+        </div>
+
+        <!-- Per-Wheel Suspension & Blowout Alerts -->
+        <div class="wheel-telemetry-grid">
+          <div class="wheel-pill" id="wpill-fl">
+            <div class="wheel-pill-top"><span>FL</span><span id="wpill-fl-psi">35 PSI</span></div>
+            <div class="meter-track"><div class="meter-fill" id="wpill-fl-bar" style="width:100%;"></div></div>
+            <div class="wheel-pill-sub"><span>SUSP <strong id="wpill-fl-susp">100%</strong></span><span id="wpill-fl-state">OK</span></div>
+          </div>
+          <div class="wheel-pill" id="wpill-fr">
+            <div class="wheel-pill-top"><span>FR</span><span id="wpill-fr-psi">35 PSI</span></div>
+            <div class="meter-track"><div class="meter-fill" id="wpill-fr-bar" style="width:100%;"></div></div>
+            <div class="wheel-pill-sub"><span>SUSP <strong id="wpill-fr-susp">100%</strong></span><span id="wpill-fr-state">OK</span></div>
+          </div>
+          <div class="wheel-pill" id="wpill-rl">
+            <div class="wheel-pill-top"><span>RL</span><span id="wpill-rl-psi">35 PSI</span></div>
+            <div class="meter-track"><div class="meter-fill" id="wpill-rl-bar" style="width:100%;"></div></div>
+            <div class="wheel-pill-sub"><span>SUSP <strong id="wpill-rl-susp">100%</strong></span><span id="wpill-rl-state">OK</span></div>
+          </div>
+          <div class="wheel-pill" id="wpill-rr">
+            <div class="wheel-pill-top"><span>RR</span><span id="wpill-rr-psi">35 PSI</span></div>
+            <div class="meter-track"><div class="meter-fill" id="wpill-rr-bar" style="width:100%;"></div></div>
+            <div class="wheel-pill-sub"><span>SUSP <strong id="wpill-rr-susp">100%</strong></span><span id="wpill-rr-state">OK</span></div>
+          </div>
+        </div>
+
+        <!-- Engine Integrity, Windshield Dirt & Crack Percentages -->
+        <div class="damage-row">
+          <div class="damage-mini">
+            <div class="damage-mini-top"><span>ENGINE</span><span id="schem-engine-pct" style="color:var(--emerald-bright);">100%</span></div>
+            <div class="meter-track"><div class="meter-fill" id="schem-engine-bar" style="width:100%;"></div></div>
+          </div>
+          <div class="damage-mini">
+            <div class="damage-mini-top"><span>GLASS DIRT</span><span id="schem-dirt-pct" style="color:var(--text-primary);">0%</span></div>
+            <div class="meter-track"><div class="meter-fill amber" id="schem-dirt-bar" style="width:0%;"></div></div>
+          </div>
+        </div>
+        <div class="damage-row">
+          <div class="damage-mini">
+            <div class="damage-mini-top"><span>GLASS CRACK</span><span id="schem-crack-pct" style="color:var(--text-primary);">0%</span></div>
+            <div class="meter-track"><div class="meter-fill red" id="schem-crack-bar" style="width:0%;"></div></div>
+          </div>
+          <div class="damage-mini">
+            <div class="damage-mini-top"><span>SPARES / KITS</span><span id="schem-inv" style="color:var(--amber-bright);">2T · 2K</span></div>
+            <div style="font-size:8.5px;color:var(--text-muted);display:flex;justify-content:space-between;"><span>WIPER</span><strong id="schem-wiper-lbl" style="color:var(--cyan);">OFF</strong></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- ===================== BOTTOM ROW ===================== -->
+    <div class="hud-bottom-row">
+
+      <!-- BOTTOM-LEFT: COOLANT TEMP, FUEL, WASHER FLUID & INCLINOMETER -->
+      <section class="panel fluids-card interactive" aria-label="Fluids, Temperature and Inclinometer">
+        <div class="panel-header" style="padding-bottom:4px;">
+          <div>
+            <div class="panel-kicker">Aux Systems</div>
+            <div class="panel-title">Fluids &amp; Tilt</div>
+          </div>
+          <span class="badge" id="aux-fan-badge">FAN OFF</span>
+        </div>
+
+        <div class="fluid-top-row">
+          <!-- Analog SVG Coolant Temperature Gauge -->
+          <div class="coolant-dial-wrap">
+            <svg viewBox="0 0 90 76" width="78" height="68" aria-label="Coolant temperature gauge">
+              <path d="M12 60 A36 36 0 1 1 78 60" fill="none" stroke="rgba(51,65,85,0.75)" stroke-width="6" stroke-linecap="round" />
+              <path d="M62 24 A36 36 0 0 1 78 60" fill="none" stroke="rgba(239,68,68,0.68)" stroke-width="6" stroke-linecap="round" />
+              <path id="coolant-arc-fill" d="M12 60 A36 36 0 1 1 78 60" fill="none" stroke="#10b981" stroke-width="6" stroke-linecap="round" stroke-dasharray="152" stroke-dashoffset="104" />
+              <text x="45" y="47" text-anchor="middle" fill="#eef2f7" font-family="JetBrains Mono" font-size="13" font-weight="700" id="coolant-val">82°</text>
+              <text x="45" y="59" text-anchor="middle" fill="#697a8e" font-family="JetBrains Mono" font-size="7.5" letter-spacing="1">COOLANT C</text>
+              <text x="12" y="72" fill="#697a8e" font-family="JetBrains Mono" font-size="7">40</text>
+              <text x="70" y="72" fill="#f87171" font-family="JetBrains Mono" font-size="7">130</text>
+            </svg>
+          </div>
+
+          <!-- Fuel Level & Washer Fluid Level Bars -->
+          <div class="fluid-bars">
+            <div class="fluid-item">
+              <div class="fluid-item-head"><span>FUEL TANK</span><span id="fuel-pct-txt" style="color:var(--emerald-bright);">100%</span></div>
+              <div class="meter-track"><div class="meter-fill" id="fuel-bar" style="width:100%;"></div></div>
+              <span style="font-size:8.5px;color:var(--text-muted);" id="fuel-range-txt">EST. 340 km</span>
+            </div>
+            <div class="fluid-item">
+              <div class="fluid-item-head"><span>WASHER FLUID</span><span id="washer-pct-txt" style="color:var(--cyan);">100%</span></div>
+              <div class="meter-track"><div class="meter-fill cyan" id="washer-bar" style="width:100%;"></div></div>
+              <span style="font-size:8.5px;color:var(--text-muted);" id="washer-state-txt">RESERVOIR FULL</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="micro-metrics-grid">
+          <div class="micro-metric"><span class="label">Oil Bar</span><span class="val" id="metric-oil">3.8</span></div>
+          <div class="micro-metric"><span class="label">Battery</span><span class="val" id="metric-batt">13.9V</span></div>
+          <div class="micro-metric"><span class="label">Air PSI</span><span class="val" id="metric-air">118</span></div>
+        </div>
+
+        <!-- Pitch & Roll Inclinometer -->
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:3px;">
+          <div class="inclinometer-wrap" aria-label="Vehicle pitch and roll inclinometer">
+            <svg viewBox="0 0 80 80" width="72" height="72">
+              <g id="inclinometer-horizon" transform="translate(0,0) rotate(0,40,40)">
+                <rect x="-20" y="40" width="120" height="60" fill="rgba(180,83,9,0.28)" />
+                <line x1="-20" y1="40" x2="100" y2="40" stroke="#fbbf24" stroke-width="1.6" />
+              </g>
+              <line x1="16" y1="40" x2="31" y2="40" stroke="#e2e8f0" stroke-width="1.2" opacity="0.6" />
+              <line x1="49" y1="40" x2="64" y2="40" stroke="#e2e8f0" stroke-width="1.2" opacity="0.6" />
+              <circle cx="40" cy="40" r="2.5" fill="#fbbf24" />
+            </svg>
+          </div>
+          <div style="flex:1;font-family:var(--font-mono);font-size:10px;display:flex;flex-direction:column;gap:4px;">
+            <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);">PITCH</span><strong id="val-pitch">0.0°</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);">ROLL</span><strong id="val-roll">0.0°</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);">SURFACE</span><strong id="val-surface" style="color:var(--amber-bright);">GRAVEL</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);">GRADE</span><strong id="val-grade">0%</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- BOTTOM-CENTER: PRIMARY ANALOG SVG TACHOMETER / GEAR MATRIX / SPEEDOMETER -->
+      <section class="panel cluster-card interactive" aria-label="Primary Instrument Cluster">
+        <div class="shift-light-bar" id="shift-lights" aria-hidden="true">
+          <span class="shift-led"></span><span class="shift-led"></span><span class="shift-led"></span><span class="shift-led"></span>
+          <span class="shift-led"></span><span class="shift-led"></span><span class="shift-led"></span><span class="shift-led"></span>
+          <span class="shift-led"></span><span class="shift-led"></span><span class="shift-led"></span><span class="shift-led"></span>
+        </div>
+
+        <div class="cluster-main-grid">
+          <!-- ANALOG SVG TACHOMETER (0–5000 RPM) -->
+          <div class="dial-shell">
+            <svg id="tach-svg" class="dial-svg" viewBox="0 0 260 260" role="img" aria-label="Tachometer 0 to 5000 RPM">
+              <defs>
+                <radialGradient id="dialFace" cx="50%" cy="46%" r="54%">
+                  <stop offset="0%" stop-color="#141d28" />
+                  <stop offset="76%" stop-color="#0b1016" />
+                  <stop offset="100%" stop-color="#06090d" />
+                </radialGradient>
+              </defs>
+              <circle cx="130" cy="130" r="122" fill="url(#dialFace)" stroke="rgba(148,163,184,0.34)" stroke-width="2" />
+              <circle cx="130" cy="130" r="115" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
+              <g id="tach-arcs"></g>
+              <g id="tach-ticks"></g>
+              <text x="130" y="96" text-anchor="middle" fill="#697a8e" font-family="JetBrains Mono" font-size="10" font-weight="600" letter-spacing="1.6">RPM ×1000</text>
+              <text x="130" y="176" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono" font-size="22" font-weight="700" id="tach-digital">0</text>
+              <text x="130" y="194" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono" font-size="10" font-weight="600" id="turbo-boost-txt">BOOST 0.0 BAR</text>
+              <!-- Needle (0deg = straight UP) -->
+              <g id="tach-needle" class="gauge-needle" style="transform:rotate(-135deg);">
+                <polygon points="127,145 133,145 130.8,36 129.2,36" fill="#f59e0b" />
+                <polygon points="128.5,145 131.5,145 130.3,42 129.7,42" fill="#fef3c7" opacity="0.6" />
+              </g>
+              <circle cx="130" cy="130" r="12" fill="#1e293b" stroke="#94a3b8" stroke-width="2" />
+              <circle cx="130" cy="130" r="5" fill="#f59e0b" />
+            </svg>
+          </div>
+
+          <!-- CENTER DRIVETRAIN LCD: GEAR, TRANSFER CASE, FRONT/REAR DIFF LOCKS -->
+          <div class="drivetrain-lcd">
+            <div style="font-family:var(--font-mono);font-size:8px;letter-spacing:0.14em;color:var(--text-muted);text-transform:uppercase;">Transmission</div>
+            <div class="gear-readout-row">
+              <div class="gear-box neutral" id="gear-readout">N</div>
+            </div>
+            <div class="gear-strip" id="gear-strip">
+              <span class="gear-pip" data-g="R">R</span>
+              <span class="gear-pip active" data-g="N">N</span>
+              <span class="gear-pip" data-g="1">1</span>
+              <span class="gear-pip" data-g="2">2</span>
+              <span class="gear-pip" data-g="3">3</span>
+              <span class="gear-pip" data-g="4">4</span>
+              <span class="gear-pip" data-g="5">5</span>
+              <span class="gear-pip" data-g="6">6</span>
+            </div>
+
+            <div style="font-family:var(--font-mono);font-size:8px;letter-spacing:0.12em;color:var(--text-muted);margin-top:2px;">TRANSFER CASE</div>
+            <div class="tcase-row" role="group" aria-label="Transfer Case Selector">
+              <button class="tcase-btn active" data-tcase="2H" type="button">2H</button>
+              <button class="tcase-btn" data-tcase="4H" type="button">4H</button>
+              <button class="tcase-btn" data-tcase="4L" type="button">4L</button>
+            </div>
+
+            <div style="font-family:var(--font-mono);font-size:8px;letter-spacing:0.12em;color:var(--text-muted);margin-top:1px;">DIFF LOCKS</div>
+            <div class="diff-lock-row">
+              <button class="diff-btn" id="btn-diff-front" type="button"><span class="diff-dot"></span>FRT</button>
+              <button class="diff-btn" id="btn-diff-rear" type="button"><span class="diff-dot"></span>REAR</button>
+            </div>
+          </div>
+
+          <!-- ANALOG SVG SPEEDOMETER -->
+          <div class="dial-shell">
+            <svg id="speedo-svg" class="dial-svg" viewBox="0 0 260 260" role="img" aria-label="Speedometer gauge">
+              <circle cx="130" cy="130" r="122" fill="url(#dialFace)" stroke="rgba(148,163,184,0.34)" stroke-width="2" />
+              <circle cx="130" cy="130" r="115" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
+              <g id="speedo-arcs"></g>
+              <g id="speedo-ticks"></g>
+              <text x="130" y="96" text-anchor="middle" fill="#697a8e" font-family="JetBrains Mono" font-size="10" font-weight="600" letter-spacing="1.6" id="speedo-unit-label">KM/H</text>
+              <text x="130" y="176" text-anchor="middle" fill="#eef2f7" font-family="JetBrains Mono" font-size="25" font-weight="700" id="speedo-digital">0</text>
+              <text x="130" y="194" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono" font-size="9.5" id="odo-txt">ODO 12,480.0 km</text>
+              <g id="speedo-needle" class="gauge-needle" style="transform:rotate(-135deg);">
+                <polygon points="127,145 133,145 130.8,36 129.2,36" fill="#e2e8f0" />
+                <polygon points="128.5,145 131.5,145 130.3,42 129.7,42" fill="#f59e0b" opacity="0.55" />
+              </g>
+              <circle cx="130" cy="130" r="12" fill="#1e293b" stroke="#94a3b8" stroke-width="2" />
+              <circle cx="130" cy="130" r="5" fill="#e2e8f0" />
+            </svg>
+          </div>
+        </div>
+
+        <!-- Warning Tell-Tale Lamp Strip -->
+        <div class="telltale-row" aria-label="Dashboard warning lamps">
+          <span class="lamp" id="lamp-cel">CEL</span>
+          <span class="lamp" id="lamp-temp">TEMP</span>
+          <span class="lamp" id="lamp-fuel">FUEL</span>
+          <span class="lamp" id="lamp-wash">WASH</span>
+          <span class="lamp" id="lamp-psi">TPMS</span>
+          <span class="lamp" id="lamp-brk">PARK</span>
+          <span class="lamp" id="lamp-abs">ABS</span>
+          <span class="lamp" id="lamp-lights">LIGHT</span>
+          <span class="lamp" id="lamp-winch">WINCH</span>
+          <span class="lamp" id="lamp-diff">LOCK</span>
+        </div>
+      </section>
+
+      <!-- BOTTOM-RIGHT: WINCH TELEMETRY, QUICK CONTROLS & CASH LEDGER -->
+      <section class="panel quick-deck-card interactive" aria-label="Winch and Quick Controls">
+        <div class="cash-bar">
+          <span style="color:var(--text-secondary);">OPERATING CASH</span>
+          <strong id="hud-cash">$3,250</strong>
+        </div>
+
+        <div class="winch-panel" id="winch-status-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:9px;letter-spacing:0.1em;color:var(--text-muted);">WINCH SYSTEM</span>
+            <span class="badge" id="winch-state-badge">STOWED</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:10px;">
+            <span>LINE <strong id="winch-len-txt" style="color:var(--cyan);">0.0m</strong></span>
+            <span>LOAD <strong id="winch-load-txt" style="color:var(--amber-bright);">0.0 kN</strong></span>
+          </div>
+          <div class="meter-track"><div class="meter-fill cyan" id="winch-load-bar" style="width:0%;"></div></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:2px;">
+            <button class="btn-chip" id="btn-quick-winch-attach" type="button">ATTACH [C]</button>
+            <button class="btn-chip" id="btn-quick-winch-reel" type="button">REEL [V]</button>
+          </div>
+        </div>
+
+        <div class="quick-btn-grid">
+          <button class="btn-chip" id="btn-quick-wiper" type="button">WIPER: <span id="quick-wiper-txt">OFF</span></button>
+          <button class="btn-chip" id="btn-quick-wash" type="button">SPRAY WASH</button>
+          <button class="btn-chip" id="btn-quick-lights" type="button">LIGHTS [L]</button>
+          <button class="btn-chip" id="btn-quick-units" type="button">UNIT: <span id="quick-unit-txt">KM/H</span></button>
+        </div>
+
+        <button class="btn btn-primary btn-sm" style="width:100%;" id="btn-open-radial-main" type="button">
+          Recovery &amp; Repair Menu [Tab]
+        </button>
+      </section>
+    </div>
+  </div>
+
+  <!-- Optional Touch Pedals for Mobile/Tablet (hidden on desktop) -->
+  <div id="touch-controls" aria-label="Touch driving controls">
+    <div class="touch-pad">
+      <button class="touch-btn" id="touch-left" type="button">◀</button>
+      <button class="touch-btn" id="touch-right" type="button">▶</button>
+    </div>
+    <div class="touch-pad">
+      <button class="touch-btn" id="touch-brake" type="button" style="border-color:rgba(239,68,68,0.6);">BRK</button>
+      <button class="touch-btn" id="touch-gas" type="button" style="border-color:rgba(16,185,129,0.6);">GAS</button>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       OFF-ROAD RECOVERY & REPAIR RADIAL MENU (TAB)
+       ========================================================================= -->
+  <div id="radial-overlay" class="hidden" role="dialog" aria-modal="true" aria-labelledby="radial-title">
+    <div class="radial-layout">
+      <div class="radial-wheel" id="radial-wheel">
+        <svg class="radial-ring-svg" viewBox="0 0 490 490" aria-hidden="true">
+          <circle cx="245" cy="245" r="226" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="1" stroke-dasharray="6 6" />
+          <circle cx="245" cy="245" r="176" fill="none" stroke="rgba(245,158,11,0.22)" stroke-width="1.5" />
+          <circle cx="245" cy="245" r="88" fill="none" stroke="rgba(148,163,184,0.24)" stroke-width="1" />
+        </svg>
+
+        <div class="radial-hub">
+          <div class="panel-kicker" style="font-size:8.5px;">Recovery</div>
+          <div id="radial-title" class="font-display" style="font-size:19px;font-weight:800;letter-spacing:0.08em;line-height:0.95;">FIELD OPS</div>
+          <div id="radial-hub-sub" class="font-mono" style="font-size:9px;color:var(--text-secondary);">TAB / ESC CLOSE</div>
+          <button class="btn-chip" id="btn-radial-close" type="button" style="margin-top:4px;">CLOSE</button>
+        </div>
+
+        <!-- 7 Radial Spoke Action Buttons (positioned radially via JS on desktop) -->
+        <button class="radial-spoke-btn selected" data-radial="wipers" type="button">
+          <svg class="radial-spoke-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 18 A12 12 0 0 1 20 18"/><path d="M12 18 L17 7"/></svg>
+          <span class="radial-spoke-title">Wipers</span>
+          <span class="radial-spoke-sub" id="rad-sub-wiper">OFF</span>
+        </button>
+
+        <button class="radial-spoke-btn" data-radial="washer" type="button">
+          <svg class="radial-spoke-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 C12 3 6 10 6 14 a6 6 0 0 0 12 0 C18 10 12 3 12 3 Z"/></svg>
+          <span class="radial-spoke-title">Washer Spray</span>
+          <span class="radial-spoke-sub" id="rad-sub-wash">100% FLUID</span>
+        </button>
+
+        <button class="radial-spoke-btn" data-radial="jack" type="button">
+          <svg class="radial-spoke-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="10" y="3" width="4" height="18" rx="1"/><path d="M6 21 H18 M10 12 H18 M10 14 L15 17"/></svg>
+          <span class="radial-spoke-title">High-Lift Jack</span>
+          <span class="radial-spoke-sub" id="rad-sub-jack">UPRIGHT RIG</span>
+        </button>
+
+        <button class="radial-spoke-btn" data-radial="winch" type="button">
+          <svg class="radial-spoke-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7" cy="12" r="4"/><path d="M11 12 H19 M16 9 L19 12 L16 15"/></svg>
+          <span class="radial-spoke-title">Winch [C / V]</span>
+          <span class="radial-spoke-sub" id="rad-sub-winch">STOWED</span>
+        </button>
+
+        <button class="radial-spoke-btn" data-radial="tire" type="button">
+          <svg class="radial-spoke-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3 V8.5 M12 15.5 V21 M3 12 H8.5 M15.5 12 H21"/></svg>
+          <span class="radial-spoke-title">Spare Tire Swap</span>
+          <span class="radial-spoke-sub" id="rad-sub-tire">2 SPARES</span>
+        </button>
+
+        <button class="radial-spoke-btn" data-radial="engine" type="button">
+          <svg class="radial-spoke-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-2.4 2.6-2.6Z"/></svg>
+          <span class="radial-spoke-title">Engine Patch Kit</span>
+          <span class="radial-spoke-sub" id="rad-sub-kit">2 KITS</span>
+        </button>
+
+        <button class="radial-spoke-btn danger" data-radial="tow" type="button">
+          <svg class="radial-spoke-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 16 H15 V8 H10 L7 12 H3 Z"/><path d="M15 11 H20 L21 15 H15"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+          <span class="radial-spoke-title">Heavy Wrecker</span>
+          <span class="radial-spoke-sub" id="rad-sub-tow">EST. $185</span>
+        </button>
+      </div>
+
+      <!-- Contextual Inspector Drawer next to the Radial Wheel -->
+      <div class="panel radial-inspector" id="radial-inspector">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker" id="insp-kicker">Windshield Visibility</div>
+            <div class="panel-title" id="insp-title">Windshield Wipers</div>
+          </div>
+        </div>
+
+        <!-- 1. Wipers Context -->
+        <div id="insp-wipers">
+          <p style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;">
+            Select wiper blade cadence. Combine with washer spray to clear heavy mud splatter.
+          </p>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;">
+            <button class="btn-chip active" data-wiper-mode="0" type="button">OFF</button>
+            <button class="btn-chip" data-wiper-mode="1" type="button">INT</button>
+            <button class="btn-chip" data-wiper-mode="2" type="button">LOW</button>
+            <button class="btn-chip" data-wiper-mode="3" type="button">HIGH</button>
+          </div>
+        </div>
+
+        <!-- 2. Washer Fluid Context -->
+        <div id="insp-washer" class="hidden">
+          <p style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;">
+            Pressurizes front hood nozzles to wash mud film from the windshield glass.
+          </p>
+          <div class="contract-box" style="margin-bottom:10px;">
+            <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:11px;">
+              <span>RESERVOIR</span><strong id="insp-wash-pct">100%</strong>
+            </div>
+            <div class="meter-track"><div class="meter-fill cyan" id="insp-wash-bar" style="width:100%;"></div></div>
+          </div>
+          <button class="btn btn-primary" style="width:100%;" id="btn-exec-washer" type="button">Spray Washer Fluid</button>
+        </div>
+
+        <!-- 3. High-Lift Jack Context -->
+        <div id="insp-jack" class="hidden">
+          <p style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;">
+            Deploy the 60-inch steel high-lift farm jack to upright a rolled chassis or lift a bogged axle free of ruts.
+          </p>
+          <div class="contract-box" style="margin-bottom:10px;">
+            <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10.5px;">
+              <span>CURRENT ROLL</span><strong id="insp-jack-roll">0.0°</strong>
+            </div>
+            <div class="meter-track"><div class="meter-fill amber" id="insp-jack-bar" style="width:0%;"></div></div>
+            <div id="insp-jack-status" style="font-family:var(--font-mono);font-size:10px;color:var(--text-secondary);">Ready on solid anchor ground.</div>
+          </div>
+          <button class="btn btn-primary" style="width:100%;" id="btn-exec-jack" type="button">Deploy High-Lift Jack</button>
+        </div>
+
+        <!-- 4. Winch Cable Context -->
+        <div id="insp-winch" class="hidden">
+          <p style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;">
+            12,000 lb synthetic-line front winch. Attach to trees, boulders, or co-op rig bumpers within 35 m.
+          </p>
+          <div class="contract-box" style="margin-bottom:10px;">
+            <div class="contract-grid">
+              <div><span class="kv-label">Cable Status</span><span class="kv-val" id="insp-winch-status">STOWED</span></div>
+              <div><span class="kv-label">Spool Length</span><span class="kv-val" id="insp-winch-len">0.0 / 35 m</span></div>
+              <div><span class="kv-label">Tension Load</span><span class="kv-val amber" id="insp-winch-load">0.0 kN</span></div>
+              <div><span class="kv-label">Anchor Target</span><span class="kv-val" id="insp-winch-anchor">NONE</span></div>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button class="btn btn-primary btn-sm" id="btn-exec-winch-attach" type="button">Attach / Drop [C]</button>
+            <button class="btn btn-sm" id="btn-exec-winch-reel" type="button">Reel In [V]</button>
+            <button class="btn btn-sm" id="btn-exec-winch-out" type="button">Spool Out</button>
+            <button class="btn btn-danger btn-sm" id="btn-exec-winch-cut" type="button">Release Line</button>
+          </div>
+        </div>
+
+        <!-- 5. Roadside Spare Tire Swap Context (FL/FR/RL/RR) -->
+        <div id="insp-tire" class="hidden">
+          <p style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;">
+            Select wheel corner to swap with a mounted bed spare, or air down/up using the onboard compressor.
+          </p>
+          <div class="tire-select-grid" id="tire-selector-grid">
+            <button class="tire-slot-btn active" data-wheel="FL" type="button">
+              <strong style="font-size:12px;">FRONT LEFT (FL)</strong>
+              <span id="tslot-fl-info" style="font-size:10px;color:var(--emerald-bright);">35 PSI · HEALTHY</span>
+            </button>
+            <button class="tire-slot-btn" data-wheel="FR" type="button">
+              <strong style="font-size:12px;">FRONT RIGHT (FR)</strong>
+              <span id="tslot-fr-info" style="font-size:10px;color:var(--emerald-bright);">35 PSI · HEALTHY</span>
+            </button>
+            <button class="tire-slot-btn" data-wheel="RL" type="button">
+              <strong style="font-size:12px;">REAR LEFT (RL)</strong>
+              <span id="tslot-rl-info" style="font-size:10px;color:var(--emerald-bright);">35 PSI · HEALTHY</span>
+            </button>
+            <button class="tire-slot-btn" data-wheel="RR" type="button">
+              <strong style="font-size:12px;">REAR RIGHT (RR)</strong>
+              <span id="tslot-rr-info" style="font-size:10px;color:var(--emerald-bright);">35 PSI · HEALTHY</span>
+            </button>
+          </div>
+          <div class="contract-box" style="margin:9px 0;">
+            <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;">
+              <span>ONBOARD SPARES</span><strong id="insp-spare-count" style="color:var(--amber-bright);">2</strong>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;margin-top:4px;">
+              <span>TARGET PSI (<span id="insp-selected-wheel">FL</span>)</span>
+              <strong id="insp-psi-slider-val">35 PSI</strong>
+            </div>
+            <input type="range" class="sim-slider" id="insp-psi-slider" min="12" max="42" step="1" value="35" />
+            <div class="meter-track" style="margin-top:5px;"><div class="meter-fill" id="insp-swap-bar" style="width:0%;"></div></div>
+            <div id="insp-swap-status" style="font-family:var(--font-mono);font-size:9.5px;color:var(--text-muted);">Select wheel corner and confirm swap.</div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button class="btn btn-primary btn-sm" id="btn-exec-tire-swap" type="button">Swap Spare Tire</button>
+            <button class="btn btn-sm" id="btn-exec-tire-air" type="button">Set Compressor PSI</button>
+          </div>
+        </div>
+
+        <!-- 6. Field Engine Patch Kit Context -->
+        <div id="insp-engine" class="hidden">
+          <p style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;">
+            Patches ruptured coolant hoses, seals oil lines, and restores up to +45% engine block integrity on the trail.
+          </p>
+          <div class="contract-box" style="margin-bottom:10px;">
+            <div class="contract-grid">
+              <div><span class="kv-label">Engine Integrity</span><span class="kv-val emerald" id="insp-eng-pct">100%</span></div>
+              <div><span class="kv-label">Patch Kits Left</span><span class="kv-val amber" id="insp-kit-count">2</span></div>
+            </div>
+            <div class="meter-track" style="margin-top:4px;"><div class="meter-fill amber" id="insp-patch-bar" style="width:0%;"></div></div>
+            <div id="insp-patch-status" style="font-family:var(--font-mono);font-size:9.5px;color:var(--text-muted);">Engine temperature must cool below 108°C to patch.</div>
+          </div>
+          <button class="btn btn-primary" style="width:100%;" id="btn-exec-patch" type="button">Apply Field Patch Kit</button>
+        </div>
+
+        <!-- 7. Emergency Heavy Wrecker Tow Context -->
+        <div id="insp-tow" class="hidden">
+          <p style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;">
+            Dispatch the heavy 6x6 rotator wrecker to extract your rig directly back to the Alder Garage service bay. Fee scales dynamically with distance from garage.
+          </p>
+          <div class="tow-ledger" style="margin-bottom:10px;">
+            <div class="tow-ledger-row"><span>Distance from Garage</span><strong id="insp-tow-dist">0.0 km</strong></div>
+            <div class="tow-ledger-row"><span>Base Callout Fee</span><strong>$185</strong></div>
+            <div class="tow-ledger-row"><span>Mileage ($42/km)</span><strong id="insp-tow-mileage">$0</strong></div>
+            <div class="tow-ledger-row"><span>Recovery Surcharge</span><strong id="insp-tow-surcharge">$0</strong></div>
+            <div class="tow-ledger-row total"><span>Total Wrecker Fee</span><strong id="insp-tow-total" style="color:var(--crimson-bright);">$185</strong></div>
+          </div>
+          <button class="btn btn-danger" style="width:100%;" id="btn-exec-tow-prompt" type="button">Request Heavy Wrecker…</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       EMERGENCY HEAVY WRECKER CONFIRMATION MODAL (NEVER USES confirm()/alert())
+       ========================================================================= -->
+  <div id="tow-confirm-modal" class="modal-scrim hidden" role="alertdialog" aria-modal="true" aria-labelledby="tow-modal-title">
+    <div class="panel confirm-shell">
+      <div>
+        <div class="panel-kicker" style="color:var(--crimson-bright);">Dispatch Authorization Required</div>
+        <h2 id="tow-modal-title" class="font-display" style="font-size:26px;font-weight:800;letter-spacing:0.06em;">HEAVY WRECKER TOW SERVICE</h2>
+      </div>
+      <p style="font-size:12.5px;color:var(--text-secondary);">
+        Confirm cash deduction to extract your truck and trailer back to <strong style="color:var(--text-primary);">Alder Garage Bay 1</strong>. Any active fragility bonus will be forfeited.
+      </p>
+      <div class="tow-ledger">
+        <div class="tow-ledger-row"><span>Distance from Garage</span><strong id="modal-tow-dist">0.00 km</strong></div>
+        <div class="tow-ledger-row"><span>Base Dispatch Fee</span><strong id="modal-tow-base">$185</strong></div>
+        <div class="tow-ledger-row"><span>Distance Rate ($42/km)</span><strong id="modal-tow-rate">$0</strong></div>
+        <div class="tow-ledger-row"><span>Rollover / Mud Surcharge</span><strong id="modal-tow-extra">$0</strong></div>
+        <div class="tow-ledger-row total"><span>Total Fee Deducted</span><strong id="modal-tow-total" style="color:var(--crimson-bright);">$185</strong></div>
+        <div class="tow-ledger-row" style="margin-top:4px;"><span>Current Operating Cash</span><strong id="modal-tow-cash">$3,250</strong></div>
+        <div class="tow-ledger-row"><span>Balance After Tow</span><strong id="modal-tow-after" style="color:var(--emerald-bright);">$3,065</strong></div>
+      </div>
+      <div id="modal-tow-warn" class="hidden badge badge-red" style="justify-content:center;padding:6px;">
+        INSUFFICIENT CASH — EMERGENCY CREDIT LINE REQUIRED
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <button class="btn" id="btn-tow-cancel" type="button">Cancel</button>
+        <button class="btn btn-danger" id="btn-tow-confirm" type="button">Authorize &amp; Tow</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MAIN MENU & PEERJS CO-OP LOBBY
+       ========================================================================= -->
+  <div id="main-menu-overlay" class="modal-scrim" role="dialog" aria-modal="true" aria-labelledby="menu-brand-title">
+    <div class="panel menu-shell">
+      <!-- Left Hero & Action Modes -->
+      <div style="display:flex;flex-direction:column;justify-content:space-between;gap:18px;">
+        <div>
+          <div class="brand-kicker">
+            <span style="width:8px;height:8px;border-radius:50%;background:var(--amber-bright);display:inline-block;box-shadow:0 0 10px var(--amber);"></span>
+            Zero-Build 12-Module Off-Road Sim
+          </div>
+          <h1 id="menu-brand-title" class="brand-title">TIMBERLINE<br />RIG</h1>
+          <p class="brand-sub">
+            High-torque diesel telemetry, dynamic mud and rock recovery, windshield rain/grime physics, fragile timber manifests, and peer-to-peer WebRTC co-op recovery via PeerJS.
+          </p>
+
+          <div class="menu-card-stack">
+            <button class="btn btn-primary" style="width:100%;padding:13px 18px;font-size:16px;" id="btn-menu-solo" type="button">
+              Launch Solo Campaign
+            </button>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <button class="btn" id="btn-menu-host" type="button">Host Co-op Room</button>
+              <button class="btn" id="btn-menu-graphics" type="button">Graphics &amp; FPS</button>
+            </div>
+            <button class="btn btn-sm" style="width:100%;" id="btn-menu-inspect-hud" type="button">
+              Hide Menu &amp; Inspect HUD Layout
+            </button>
+          </div>
+        </div>
+
+        <!-- Controls Reference -->
+        <div class="coop-box">
+          <div class="panel-kicker" style="margin-bottom:2px;">Cockpit Controls</div>
+          <div class="keybind-grid">
+            <div><span class="kbd">W/S</span>Throttle / Brake</div>
+            <div><span class="kbd">A/D</span>Steering</div>
+            <div><span class="kbd">Q/E</span>Shift Down / Up</div>
+            <div><span class="kbd">X</span>2H / 4H / 4L Case</div>
+            <div><span class="kbd">F/R</span>Front / Rear Diff</div>
+            <div><span class="kbd">C/V</span>Winch Attach / Reel</div>
+            <div><span class="kbd">Tab</span>Recovery Radial</div>
+            <div><span class="kbd">O</span>Graphics Optimizer</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Co-op Room Lobby + Module Host Diagnostics -->
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div class="coop-box">
+          <div class="panel-header" style="padding-bottom:6px;">
+            <div>
+              <div class="panel-kicker">PeerJS WebRTC P2P</div>
+              <div class="panel-title">Co-op Convoy Lobby</div>
+            </div>
+            <span class="badge" id="lobby-status-badge">OFFLINE</span>
+          </div>
+
+          <!-- Join Room Code Input -->
+          <div>
+            <label for="join-room-input" class="kv-label" style="margin-bottom:4px;">Join Existing Room Code</label>
+            <div class="input-group">
+              <input id="join-room-input" class="text-input" type="text" maxlength="16" placeholder="e.g. RIG-84K2" autocomplete="off" spellcheck="false" />
+              <button class="btn btn-emerald btn-sm" id="btn-menu-join" type="button" style="white-space:nowrap;">Join Room</button>
+            </div>
+          </div>
+
+          <!-- Active Host/Joined Room Code Display -->
+          <div class="room-code-display">
+            <div>
+              <div class="kv-label">Active Room Code</div>
+              <div class="room-code-value" id="lobby-room-code">------</div>
+            </div>
+            <button class="btn btn-sm" id="btn-copy-room" type="button">Copy Code</button>
+          </div>
+
+          <!-- Callsign Input -->
+          <div>
+            <label for="player-callsign-input" class="kv-label" style="margin-bottom:4px;">Driver Callsign</label>
+            <input id="player-callsign-input" class="text-input" type="text" maxlength="18" value="TIMBER-1" />
+          </div>
+
+          <!-- Connected Peers Roster -->
+          <div>
+            <div class="kv-label" style="margin-bottom:4px;">Connected Convoy (<span id="lobby-peer-count">0</span>/4)</div>
+            <div class="peer-roster" id="lobby-peer-roster">
+              <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);padding:6px;">No active session. Host or join a room code to sync co-op rigs and winch lines.</div>
+            </div>
+          </div>
+
+          <button class="btn btn-primary btn-sm hidden" id="btn-lobby-start" type="button">Deploy Convoy</button>
+        </div>
+
+        <!-- Graphics Preset Quick Switcher + Architecture Host Readout -->
+        <div class="coop-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="panel-kicker">60 FPS Hardware Preset</span>
+            <span class="badge badge-amber" id="menu-preset-badge">HIGH</span>
+          </div>
+          <div class="preset-grid" style="grid-template-columns:repeat(4,1fr);">
+            <button class="btn-chip" data-gfx-preset="performance" type="button">PERF</button>
+            <button class="btn-chip" data-gfx-preset="balanced" type="button">BALANCED</button>
+            <button class="btn-chip active" data-gfx-preset="high" type="button">HIGH</button>
+            <button class="btn-chip" data-gfx-preset="ultra" type="button">ULTRA</button>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;color:var(--text-muted);padding-top:4px;border-top:1px solid var(--border-hairline);">
+            <span>MODULE HOST</span>
+            <strong id="engine-mount-status" style="color:var(--amber-bright);">AWAITING ./js/main.js</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       GRANULAR GRAPHICS & FPS OPTIMIZER MODAL (O)
+       ========================================================================= -->
+  <div id="settings-modal" class="modal-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="gfx-modal-title">
+    <div class="panel settings-shell">
+      <div class="panel-header">
+        <div>
+          <div class="panel-kicker">Simulation Rendering &amp; Frame Budget</div>
+          <h2 id="gfx-modal-title" class="font-display" style="font-size:24px;font-weight:800;letter-spacing:0.08em;">GRAPHICS &amp; FPS OPTIMIZER</h2>
+        </div>
+        <button class="btn btn-sm" id="btn-settings-close" type="button">Done [O]</button>
+      </div>
+
+      <!-- Master Presets -->
+      <div class="preset-grid">
+        <button class="btn-chip" data-gfx-preset="performance" type="button">Performance</button>
+        <button class="btn-chip" data-gfx-preset="balanced" type="button">Balanced</button>
+        <button class="btn-chip active" data-gfx-preset="high" type="button">High (60 FPS)</button>
+        <button class="btn-chip" data-gfx-preset="ultra" type="button">Ultra</button>
+        <button class="btn-chip" data-gfx-preset="custom" type="button">Custom</button>
+      </div>
+
+      <!-- Estimated Hardware & Frame Budget Telemetry -->
+      <div class="budget-bar-grid">
+        <div><span class="kv-label">Est. GPU Cost</span><strong id="gfx-est-cost" style="color:var(--emerald-bright);">MEDIUM</strong></div>
+        <div><span class="kv-label">Shadow VRAM</span><strong id="gfx-est-vram">64 MB</strong></div>
+        <div><span class="kv-label">Foliage Instances</span><strong id="gfx-est-trees">12,000</strong></div>
+        <div><span class="kv-label">Glass Shader</span><strong id="gfx-est-glass">STREAKS</strong></div>
+      </div>
+
+      <!-- Granular Graphics Options -->
+      <div class="settings-grid">
+        <!-- Shadow Resolution -->
+        <div class="setting-field">
+          <div class="setting-label-row">
+            <label for="opt-shadow-res">Shadow Resolution</label>
+            <strong id="val-shadow-res">2048px</strong>
+          </div>
+          <select id="opt-shadow-res" class="select-input">
+            <option value="0">Off (Max FPS)</option>
+            <option value="512">512 × 512 (Laptop / iGPU)</option>
+            <option value="1024">1024 × 1024 (Balanced)</option>
+            <option value="2048" selected>2048 × 2048 (High)</option>
+            <option value="4096">4096 × 4096 (Ultra Crisp)</option>
+          </select>
+        </div>
+
+        <!-- Dynamic Rain & Glass Shaders -->
+        <div class="setting-field">
+          <div class="setting-label-row">
+            <label for="opt-glass-shader">Dynamic Rain / Glass Shaders</label>
+            <strong id="val-glass-shader">STREAKS</strong>
+          </div>
+          <select id="opt-glass-shader" class="select-input">
+            <option value="off">Off (Dry Glass)</option>
+            <option value="basic">Basic Rain Overlay</option>
+            <option value="streaks" selected>Screen-Space Streaks + Wipers</option>
+            <option value="refractive">Full Refractive Ray-Drop Shader</option>
+          </select>
+        </div>
+
+        <!-- Wind Foliage Density -->
+        <div class="setting-field">
+          <div class="setting-label-row">
+            <label for="opt-foliage-density">Wind Foliage Density</label>
+            <strong id="val-foliage-density">75%</strong>
+          </div>
+          <input id="opt-foliage-density" class="sim-slider" type="range" min="0" max="100" step="5" value="75" />
+        </div>
+
+        <!-- Resolution Scale -->
+        <div class="setting-field">
+          <div class="setting-label-row">
+            <label for="opt-res-scale">Internal Render Scale</label>
+            <strong id="val-res-scale">100%</strong>
+          </div>
+          <input id="opt-res-scale" class="sim-slider" type="range" min="50" max="150" step="5" value="100" />
+        </div>
+
+        <!-- Terrain Draw Distance -->
+        <div class="setting-field">
+          <div class="setting-label-row">
+            <label for="opt-draw-dist">Terrain Draw Distance</label>
+            <strong id="val-draw-dist">900m</strong>
+          </div>
+          <input id="opt-draw-dist" class="sim-slider" type="range" min="300" max="1800" step="100" value="900" />
+        </div>
+
+        <!-- Volumetric Fog & Anti-Aliasing -->
+        <div class="setting-field">
+          <div class="setting-label-row">
+            <label for="opt-aa">Anti-Aliasing / Fog</label>
+            <strong id="val-aa">FXAA</strong>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <select id="opt-aa" class="select-input">
+              <option value="off">AA Off</option>
+              <option value="fxaa" selected>FXAA</option>
+              <option value="msaa2">MSAA 2x</option>
+              <option value="msaa4">MSAA 4x</option>
+            </select>
+            <select id="opt-fog" class="select-input">
+              <option value="off">Fog Off</option>
+              <option value="low">Exp2 Fog</option>
+              <option value="high" selected>Volumetric</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Anisotropic Filtering & Target FPS -->
+        <div class="setting-field">
+          <div class="setting-label-row">
+            <label for="opt-aniso">Anisotropy / FPS Cap</label>
+            <strong id="val-fps-cap">60 FPS</strong>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <select id="opt-aniso" class="select-input">
+              <option value="1">1× Aniso</option>
+              <option value="4">4× Aniso</option>
+              <option value="8" selected>8× Aniso</option>
+              <option value="16">16× Aniso</option>
+            </select>
+            <select id="opt-fps-cap" class="select-input">
+              <option value="30">30 FPS</option>
+              <option value="60" selected>60 FPS</option>
+              <option value="120">120 FPS</option>
+              <option value="0">Uncapped</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Performance & Shader Feature Toggles -->
+        <div class="setting-field" style="gap:7px;">
+          <div class="toggle-row">
+            <span>Auto-FPS Governor</span>
+            <button class="btn-chip active" id="opt-toggle-autofps" type="button">ON</button>
+          </div>
+          <div class="toggle-row">
+            <span>Headlight Shadows</span>
+            <button class="btn-chip active" id="opt-toggle-hlshadow" type="button">ON</button>
+          </div>
+          <div class="toggle-row">
+            <span>Disable UI Blur (Perf)</span>
+            <button class="btn-chip" id="opt-toggle-noblur" type="button">OFF</button>
+          </div>
+        </div>
+
+        <!-- Audio Mix & Units -->
+        <div class="setting-field">
+          <div class="setting-label-row">
+            <label for="opt-vol-master">Master Audio Volume</label>
+            <strong id="val-vol-master">85%</strong>
+          </div>
+          <input id="opt-vol-master" class="sim-slider" type="range" min="0" max="100" step="5" value="85" />
+        </div>
+
+        <div class="setting-field">
+          <div class="setting-label-row">
+            <span>Measurement Units</span>
+            <strong id="val-units">METRIC</strong>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <button class="btn-chip active" data-unit="metric" type="button">KM/H · KG · °C</button>
+            <button class="btn-chip" data-unit="imperial" type="button">MPH · LB · °F</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:6px;border-top:1px solid var(--border-hairline);">
+        <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);">Settings persist automatically in localStorage and sync to js/graphics.js.</span>
+        <button class="btn btn-primary btn-sm" id="btn-settings-apply" type="button">Apply &amp; Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Non-blocking Toast Notification Stack -->
+  <div id="toast-stack" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- =========================================================================
+       HUD, SVG GAUGE, RADIAL RECOVERY, LOBBY & ENGINE INTEGRATION CONTROLLER
+       (Pure UI shell & telemetry adapter — game physics live in js/*.js modules)
+       ========================================================================= -->
+  <script type="module">
+    const STORAGE_KEY = 'timberline_rig_settings_v1';
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const WIPER_LABELS = ['OFF', 'INT', 'LOW', 'HIGH'];
+    const WHEELS = ['FL', 'FR', 'RL', 'RR'];
+
+    const TOW_RATES = {
+      baseFee: 185,
+      perKmRate: 42,
+      rolloverFee: 120,
+      miredFee: 65
+    };
+
+    const GRAPHICS_PRESETS = {
+      performance: {
+        shadowRes: 0,
+        foliageDensity: 20,
+        glassShader: 'basic',
+        resScale: 75,
+        drawDist: 500,
+        aa: 'off',
+        fog: 'low',
+        aniso: 1,
+        fpsCap: 60,
+        autoFps: true,
+        hlShadow: false,
+        noBlur: true
+      },
+      balanced: {
+        shadowRes: 1024,
+        foliageDensity: 50,
+        glassShader: 'basic',
+        resScale: 90,
+        drawDist: 700,
+        aa: 'fxaa',
+        fog: 'low',
+        aniso: 4,
+        fpsCap: 60,
+        autoFps: true,
+        hlShadow: false,
+        noBlur: false
+      },
+      high: {
+        shadowRes: 2048,
+        foliageDensity: 75,
+        glassShader: 'streaks',
+        resScale: 100,
+        drawDist: 900,
+        aa: 'fxaa',
+        fog: 'high',
+        aniso: 8,
+        fpsCap: 60,
+        autoFps: true,
+        hlShadow: true,
+        noBlur: false
+      },
+      ultra: {
+        shadowRes: 4096,
+        foliageDensity: 100,
+        glassShader: 'refractive',
+        resScale: 125,
+        drawDist: 1500,
+        aa: 'msaa4',
+        fog: 'high',
+        aniso: 16,
+        fpsCap: 0,
+        autoFps: false,
+        hlShadow: true,
+        noBlur: false
+      }
+    };
+
+    const DEFAULT_RADIO_LOG = [
+      {
+        channel: 'CH-19',
+        sender: 'ALDER DISPATCH',
+        time: '04:12',
+        kind: 'story',
+        text: 'North Pass washed out below Marker 7. Keep differentials ready and watch timber load fragility over shale.'
+      },
+      {
+        channel: 'CH-19',
+        sender: 'ROAD CREW 4',
+        time: '04:18',
+        kind: 'normal',
+        text: 'Heavy rain moving east off the ridge. Use low beams on climb grades and keep washer fluid topped up.'
+      }
+    ];
+
+    const DEFAULT_CONTRACT_POOL = [
+      {
+        id: 'TR-402',
+        category: 'TIMBER',
+        title: 'Kiln-Dried Cedar Beams',
+        origin: 'Alder Depot',
+        dest: 'North Ridge Mill',
+        weightKg: 3420,
+        fragilityPct: 38,
+        integrityPct: 100,
+        distKm: 4.6,
+        payout: 1850
+      },
+      {
+        id: 'EL-119',
+        category: 'UTILITY',
+        title: 'Substation Relay Crates',
+        origin: 'Alder Depot',
+        dest: 'Blackpine Tower',
+        weightKg: 1680,
+        fragilityPct: 82,
+        integrityPct: 100,
+        distKm: 6.2,
+        payout: 2740
+      },
+      {
+        id: 'FL-804',
+        category: 'FUEL',
+        title: 'Diesel Reserve Drums',
+        origin: 'Riverbend Yard',
+        dest: 'Timberline Camp',
+        weightKg: 4850,
+        fragilityPct: 55,
+        integrityPct: 100,
+        distKm: 5.1,
+        payout: 2390
+      }
+    ];
+
+    // Central UI state (updated strictly by user UI actions or js/main.js snapshots)
+    const state = {
+      engine: null,
+      engineMounted: false,
+      menuOpen: true,
+      recoveryOpen: false,
+      settingsOpen: false,
+      towModalOpen: false,
+      radioMuted: false,
+      units: 'metric',
+      selectedRadial: 'wipers',
+      selectedWheel: 'FL',
+      cash: 3250,
+      sparesLeft: 2,
+      kitsLeft: 2,
+      wiperMode: 0,
+      washerPct: 100,
+      lightsOn: false,
+      gear: 'N',
+      transferCase: '2H',
+      diffFront: false,
+      diffRear: false,
+      rollDeg: 0,
+      pitchDeg: 0,
+      coolantC: 82,
+      enginePct: 100,
+      dirtPct: 0,
+      crackPct: 0,
+      distFromGarageKm: 0,
+      isFlipped: false,
+      isMired: false,
+      winch: { attached: false, lengthM: 0, maxM: 35, loadKn: 0, anchor: 'NONE' },
+      wheels: {
+        FL: { psi: 35, suspPct: 100, blown: false },
+        FR: { psi: 35, suspPct: 100, blown: false },
+        RL: { psi: 35, suspPct: 100, blown: false },
+        RR: { psi: 35, suspPct: 100, blown: false }
+      },
+      activeContract: { ...DEFAULT_CONTRACT_POOL[0] },
+      contractPool: DEFAULT_CONTRACT_POOL.map(item => ({ ...item })),
+      radioLog: DEFAULT_RADIO_LOG.map(item => ({ ...item })),
+      graphics: { preset: 'high', ...GRAPHICS_PRESETS.high, masterVol: 85 },
+      pendingTowFee: null,
+      roomCode: ''
+    };
+
+    /* -------------------------------------------------------------------------
+       SAFE HELPERS: DOM, CLIPBOARD (execCommand), STORAGE, SVG BUILDERS
+       ------------------------------------------------------------------------- */
+    const $ = id => document.getElementById(id);
+
+    function loadPersistedSettings() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          state.graphics = { ...state.graphics, ...(parsed.graphics || {}) };
+          if (parsed.units === 'imperial' || parsed.units === 'metric') {
+            state.units = parsed.units;
+          }
+        }
+      } catch (err) {
+        console.warn('[TIMBERLINE_UI] Failed to load saved settings:', err);
+      }
+    }
+
+    function savePersistedSettings() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          graphics: state.graphics,
+          units: state.units
+        }));
+      } catch (err) {
+        console.warn('[TIMBERLINE_UI] Failed to persist settings:', err);
+      }
+    }
+
+    function copyTextSafe(text) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+      } catch (err) {
+        console.warn('[TIMBERLINE_UI] Clipboard copy failed:', err);
+        return false;
+      }
+    }
+
+    function svgEl(tag, attrs = {}) {
+      const node = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+      return node;
+    }
+
+    function polarPoint(cx, cy, r, deg) {
+      const rad = (deg * Math.PI) / 180;
+      return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+    }
+
+    function describeArc(cx, cy, r, startDeg, endDeg) {
+      const s = polarPoint(cx, cy, r, startDeg);
+      const e = polarPoint(cx, cy, r, endDeg);
+      const large = endDeg - startDeg <= 180 ? 0 : 1;
+      return `M ${s.x.toFixed(2)} ${s.y.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${e.x.toFixed(2)} ${e.y.toFixed(2)}`;
+    }
+
+    function showToast(message, severity = 'amber') {
+      const stack = $('toast-stack');
+      if (!stack) return;
+      if (stack.children.length >= 4) stack.firstElementChild.remove();
+      const toast = document.createElement('div');
+      toast.className = `toast ${severity}`;
+      toast.textContent = message;
+      stack.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => toast.remove(), 260);
+      }, 3100);
+    }
+
+    function dispatchEngine(methodName, ...args) {
+      if (state.engine && typeof state.engine[methodName] === 'function') {
+        try {
+          return state.engine[methodName](...args);
+        } catch (err) {
+          console.error(`[TIMBERLINE_UI] Engine callback "${methodName}" error:`, err);
+          showToast(`Subsystem error in ${methodName}`, 'red');
+          return undefined;
+        }
+      }
+      return undefined;
+    }
+
+    function requireEngineOrNotify(methodName, fallbackMessage, ...args) {
+      if (state.engine && typeof state.engine[methodName] === 'function') {
+        return dispatchEngine(methodName, ...args);
+      }
+      showToast(fallbackMessage, 'amber');
+      return undefined;
+    }
+
+    /* -------------------------------------------------------------------------
+       BUILD PRECISION SVG GAUGES (TACH 0–5000 RPM, SPEEDO, COMPASS TAPE)
+       ------------------------------------------------------------------------- */
+    function buildTachometerFace() {
+      const arcs = $('tach-arcs');
+      const ticks = $('tach-ticks');
+      if (!arcs || !ticks) return;
+      arcs.textContent = '';
+      ticks.textContent = '';
+
+      // Background arc (135° -> 405° = 270° sweep)
+      arcs.appendChild(svgEl('path', {
+        d: describeArc(130, 130, 102, 135, 405),
+        fill: 'none', stroke: 'rgba(51,65,85,0.52)', 'stroke-width': 7, 'stroke-linecap': 'round'
+      }));
+      // Caution arc: 3600–4200 RPM
+      arcs.appendChild(svgEl('path', {
+        d: describeArc(130, 130, 102, 135 + 0.72 * 270, 135 + 0.84 * 270),
+        fill: 'none', stroke: 'rgba(245,158,11,0.75)', 'stroke-width': 7
+      }));
+      // Redline arc: 4200–5000 RPM
+      arcs.appendChild(svgEl('path', {
+        d: describeArc(130, 130, 102, 135 + 0.84 * 270, 405),
+        fill: 'none', stroke: 'rgba(239,68,68,0.88)', 'stroke-width': 7, 'stroke-linecap': 'round'
+      }));
+
+      for (let rpm = 0; rpm <= 5000; rpm += 200) {
+        const frac = rpm / 5000;
+        const deg = 135 + frac * 270;
+        const isMajor = rpm % 1000 === 0;
+        const isMid = rpm % 500 === 0;
+        const pOuter = polarPoint(130, 130, 96, deg);
+        const pInner = polarPoint(130, 130, isMajor ? 82 : (isMid ? 87 : 90), deg);
+        const strokeColor = rpm >= 4200 ? '#f87171' : (rpm >= 3600 ? '#fbbf24' : (isMajor ? '#eef2f7' : 'rgba(148,163,184,0.6)'));
+        ticks.appendChild(svgEl('line', {
+          x1: pOuter.x.toFixed(1), y1: pOuter.y.toFixed(1),
+          x2: pInner.x.toFixed(1), y2: pInner.y.toFixed(1),
+          stroke: strokeColor, 'stroke-width': isMajor ? 2.6 : 1.2
+        }));
+        if (isMajor) {
+          const pTxt = polarPoint(130, 130, 68, deg);
+          const lbl = svgEl('text', {
+            x: pTxt.x.toFixed(1), y: (pTxt.y + 4).toFixed(1),
+            'text-anchor': 'middle',
+            fill: rpm >= 4000 ? '#fca5a5' : '#e2e8f0',
+            'font-family': 'JetBrains Mono', 'font-size': 12.5, 'font-weight': 700
+          });
+          lbl.textContent = String(rpm / 1000);
+          ticks.appendChild(lbl);
+        }
+      }
+    }
+
+    function buildSpeedometerFace() {
+      const arcs = $('speedo-arcs');
+      const ticks = $('speedo-ticks');
+      if (!arcs || !ticks) return;
+      arcs.textContent = '';
+      ticks.textContent = '';
+
+      const isImp = state.units === 'imperial';
+      const maxVal = isImp ? 90 : 140;
+      const majorStep = isImp ? 10 : 20;
+      const minorStep = isImp ? 5 : 10;
+
+      $('speedo-unit-label').textContent = isImp ? 'MPH' : 'KM/H';
+
+      arcs.appendChild(svgEl('path', {
+        d: describeArc(130, 130, 102, 135, 405),
+        fill: 'none', stroke: 'rgba(51,65,85,0.52)', 'stroke-width': 7, 'stroke-linecap': 'round'
+      }));
+
+      for (let v = 0; v <= maxVal; v += minorStep) {
+        const frac = v / maxVal;
+        const deg = 135 + frac * 270;
+        const isMajor = v % majorStep === 0;
+        const pOuter = polarPoint(130, 130, 96, deg);
+        const pInner = polarPoint(130, 130, isMajor ? 83 : 90, deg);
+        ticks.appendChild(svgEl('line', {
+          x1: pOuter.x.toFixed(1), y1: pOuter.y.toFixed(1),
+          x2: pInner.x.toFixed(1), y2: pInner.y.toFixed(1),
+          stroke: isMajor ? '#eef2f7' : 'rgba(148,163,184,0.55)',
+          'stroke-width': isMajor ? 2.4 : 1.1
+        }));
+        if (isMajor) {
+          const pTxt = polarPoint(130, 130, 68, deg);
+          const lbl = svgEl('text', {
+            x: pTxt.x.toFixed(1), y: (pTxt.y + 4).toFixed(1),
+            'text-anchor': 'middle', fill: '#cbd5e1',
+            'font-family': 'JetBrains Mono', 'font-size': 10.5, 'font-weight': 700
+          });
+          lbl.textContent = String(v);
+          ticks.appendChild(lbl);
+        }
+      }
+    }
+
+    function updateCompassTape(headingDeg = 0, destBrg = 42, garageBrg = 210, anchorBrg = null) {
+      const track = $('compass-track');
+      if (!track) return;
+      const norm = ((headingDeg % 360) + 360) % 360;
+      const cardinals = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      const dir = cardinals[Math.round(norm / 45) % 8];
+      $('compass-heading').textContent = `${String(Math.round(norm) % 360).padStart(3, '0')}° ${dir}`;
+      $('compass-dest-brg').textContent = `${String(Math.round(((destBrg % 360) + 360) % 360)).padStart(3, '0')}°`;
+
+      const halfSpan = 80;
+      const frag = document.createDocumentFragment();
+      const labelMap = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
+      const startDeg = Math.floor((norm - halfSpan) / 15) * 15;
+      for (let d = startDeg; d <= norm + halfSpan; d += 15) {
+        let rel = d - norm;
+        const pct = 50 + (rel / halfSpan) * 50;
+        if (pct < 0 || pct > 100) continue;
+        const wrap = ((d % 360) + 360) % 360;
+        const isCard = wrap % 45 === 0;
+        const tick = document.createElement('div');
+        tick.className = `compass-tick${isCard ? ' cardinal' : ''}`;
+        tick.style.left = `${pct.toFixed(1)}%`;
+        tick.innerHTML = `<div class="compass-tick-mark"></div><span>${labelMap[wrap] ?? String(wrap).padStart(3, '0')}</span>`;
+        frag.appendChild(tick);
+      }
+
+      const addPip = (brg, cls) => {
+        if (brg === null || brg === undefined || Number.isNaN(brg)) return;
+        let rel = ((brg - norm + 540) % 360) - 180;
+        if (Math.abs(rel) > halfSpan) return;
+        const pip = document.createElement('div');
+        pip.className = `compass-pip ${cls}`;
+        pip.style.left = `${(50 + (rel / halfSpan) * 50).toFixed(1)}%`;
+        frag.appendChild(pip);
+      };
+      addPip(garageBrg, 'garage');
+      addPip(destBrg, 'dest');
+      addPip(anchorBrg, 'anchor');
+
+      track.textContent = '';
+      track.appendChild(frag);
+    }
+
+    function positionRadialSpokes() {
+      const wheel = $('radial-wheel');
+      if (!wheel) return;
+      const isCompact = window.matchMedia('(max-width: 600px)').matches;
+      const spokes = wheel.querySelectorAll('.radial-spoke-btn');
+      if (isCompact) {
+        spokes.forEach(btn => { btn.style.left = ''; btn.style.top = ''; });
+        return;
+      }
+      const cx = 245, cy = 245, radius = 176;
+      spokes.forEach((btn, i) => {
+        const angle = (-90 + i * (360 / spokes.length)) * (Math.PI / 180);
+        btn.style.left = `${(cx + Math.cos(angle) * radius).toFixed(1)}px`;
+        btn.style.top = `${(cy + Math.sin(angle) * radius).toFixed(1)}px`;
+      });
+    }
+
+    /* -------------------------------------------------------------------------
+       RENDERING HELPERS: CONTRACTS, RADIO, DAMAGE, TOW, GRAPHICS
+       ------------------------------------------------------------------------- */
+    function formatWeight(kg) {
+      if (state.units === 'imperial') return `${Math.round(kg * 2.20462).toLocaleString()} lb`;
+      return `${Math.round(kg).toLocaleString()} kg`;
+    }
+
+    function formatDist(km) {
+      if (state.units === 'imperial') return `${(km * 0.621371).toFixed(1)} mi`;
+      return `${km.toFixed(1)} km`;
+    }
+
+    function renderActiveContract() {
+      const c = state.activeContract;
+      const box = $('active-contract-box');
+      if (!box) return;
+      if (!c) {
+        $('contract-id').textContent = 'IDLE';
+        $('contract-category').textContent = 'NONE';
+        $('contract-title').textContent = 'No Active Manifest';
+        $('contract-origin').textContent = '---';
+        $('contract-dest').textContent = '---';
+        $('contract-weight').textContent = '0';
+        $('contract-payout').textContent = '$0';
+        $('contract-dist').textContent = '0.0';
+        $('contract-frag-class').textContent = 'N/A';
+        $('contract-integrity-text').textContent = '---';
+        $('contract-integrity-bar').style.width = '0%';
+        return;
+      }
+      $('contract-id').textContent = c.id;
+      $('contract-category').textContent = c.category;
+      $('contract-title').textContent = c.title;
+      $('contract-origin').textContent = c.origin;
+      $('contract-dest').textContent = c.dest;
+      $('contract-weight').textContent = formatWeight(c.weightKg);
+      $('contract-payout').textContent = `$${Math.round(c.payout).toLocaleString()}`;
+      $('contract-dist').textContent = formatDist(c.distKm);
+      const fragLabel = c.fragilityPct >= 70 ? 'HIGH' : (c.fragilityPct >= 35 ? 'MEDIUM' : 'LOW');
+      $('contract-frag-class').textContent = `${fragLabel} (${Math.round(c.fragilityPct)}%)`;
+      const integ = Math.max(0, Math.min(100, Math.round(c.integrityPct ?? 100)));
+      $('contract-integrity-text').textContent = `${integ}%`;
+      $('contract-integrity-text').style.color = integ < 40 ? 'var(--crimson-bright)' : (integ < 75 ? 'var(--amber-bright)' : 'var(--emerald-bright)');
+      const bar = $('contract-integrity-bar');
+      bar.style.width = `${integ}%`;
+      bar.className = `meter-fill${integ < 40 ? ' red' : (integ < 75 ? ' amber' : '')}`;
+    }
+
+    function renderContractBoard() {
+      const list = $('contract-board-list');
+      if (!list) return;
+      $('board-count').textContent = String(state.contractPool.length);
+      list.textContent = '';
+      state.contractPool.forEach(c => {
+        const el = document.createElement('div');
+        el.className = 'board-item';
+        el.innerHTML = `
+          <div class="board-item-top">
+            <span>${c.title}</span>
+            <strong style="color:var(--emerald-bright);">$${Math.round(c.payout).toLocaleString()}</strong>
+          </div>
+          <div style="font-family:var(--font-mono);font-size:9.5px;color:var(--text-secondary);">
+            ${c.origin} → ${c.dest} · ${formatWeight(c.weightKg)} · ${formatDist(c.distKm)}
+          </div>
+        `;
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-top:2px;';
+        const tag = document.createElement('span');
+        tag.className = 'badge badge-amber';
+        tag.textContent = `FRAG ${Math.round(c.fragilityPct)}%`;
+        const acceptBtn = document.createElement('button');
+        acceptBtn.type = 'button';
+        acceptBtn.className = 'btn btn-primary btn-sm';
+        acceptBtn.textContent = 'Accept';
+        acceptBtn.addEventListener('click', () => {
+          state.activeContract = { ...c, integrityPct: 100 };
+          renderActiveContract();
+          switchTerminalTab('contract');
+          dispatchEngine('acceptContract', state.activeContract);
+          showToast(`Accepted manifest ${c.id}: ${c.title}`, 'green');
+        });
+        row.append(tag, acceptBtn);
+        el.appendChild(row);
+        list.appendChild(el);
+      });
+    }
+
+    function renderRadioLog() {
+      const list = $('radio-log-list');
+      if (!list) return;
+      list.textContent = '';
+      state.radioLog.slice(-16).forEach(msg => {
+        const item = document.createElement('div');
+        item.className = `radio-entry ${msg.kind || 'normal'}`;
+        item.innerHTML = `
+          <div class="radio-entry-head">
+            <strong>${msg.sender}</strong>
+            <span>${msg.channel || 'CH-19'} · ${msg.time || '--:--'}</span>
+          </div>
+          <div>${msg.text}</div>
+        `;
+        list.appendChild(item);
+      });
+      list.scrollTop = list.scrollHeight;
+    }
+
+    function computeTowFee() {
+      const dist = Math.max(0, Number(state.distFromGarageKm) || 0);
+      const mileage = Math.round(dist * TOW_RATES.perKmRate);
+      const extra = (state.isFlipped ? TOW_RATES.rolloverFee : 0) + (state.isMired ? TOW_RATES.miredFee : 0);
+      const total = TOW_RATES.baseFee + mileage + extra;
+      return { dist, base: TOW_RATES.baseFee, mileage, extra, total };
+    }
+
+    function healthColor(pct) {
+      if (pct < 35) return '#ef4444';
+      if (pct < 70) return '#f59e0b';
+      return '#10b981';
+    }
+
+    function refreshSchematicAndRecovery() {
+      const alerts = [];
+      let worstStatus = 'NOMINAL';
+      let worstBadgeClass = 'badge-green';
+
+      WHEELS.forEach(w => {
+        const key = w.toLowerCase();
+        const data = state.wheels[w];
+        const psi = Math.max(0, Math.round(data.psi));
+        const susp = Math.max(0, Math.min(100, Math.round(data.suspPct)));
+        const isBlown = Boolean(data.blown) || psi <= 4;
+        const isLow = !isBlown && psi < 22;
+
+        const tireRect = $(`schem-tire-${key}`);
+        const suspRect = $(`schem-susp-${key}`);
+        const psiTxt = $(`schem-psi-${key}`);
+        const pill = $(`wpill-${key}`);
+        const bar = $(`wpill-${key}-bar`);
+
+        const color = isBlown ? '#ef4444' : (isLow ? '#f59e0b' : '#10b981');
+        if (tireRect) {
+          tireRect.setAttribute('stroke', color);
+          tireRect.setAttribute('fill', isBlown ? 'rgba(239,68,68,0.4)' : (isLow ? 'rgba(245,158,11,0.3)' : 'rgba(16,185,129,0.28)'));
+        }
+        if (suspRect) suspRect.setAttribute('fill', healthColor(susp));
+        if (psiTxt) { psiTxt.textContent = isBlown ? 'FLAT!' : `${psi} PSI`; psiTxt.setAttribute('fill', color); }
+
+        $(`wpill-${key}-psi`).textContent = isBlown ? 'BLOWOUT' : `${psi} PSI`;
+        $(`wpill-${key}-susp`).textContent = `${susp}%`;
+        $(`wpill-${key}-state`).textContent = isBlown ? 'FLAT' : (isLow ? 'LOW' : 'OK');
+        if (pill) {
+          pill.classList.toggle('blowout', isBlown);
+          pill.classList.toggle('low-psi', isLow);
+        }
+        if (bar) {
+          bar.style.width = `${susp}%`;
+          bar.className = `meter-fill${susp < 35 ? ' red' : (susp < 70 ? ' amber' : '')}`;
+        }
+
+        const slot = $(`tslot-${key}-info`);
+        if (slot) {
+          slot.textContent = isBlown ? 'BLOWN — SWAP NOW' : `${psi} PSI · SUSP ${susp}%`;
+          slot.style.color = color;
+          slot.parentElement?.classList.toggle('blown', isBlown);
+        }
+
+        if (isBlown) {
+          alerts.push({ text: `${w} TIRE BLOWOUT`, cls: '' });
+          worstStatus = 'BLOWOUT';
+          worstBadgeClass = 'badge-red';
+        } else if (isLow && worstStatus === 'NOMINAL') {
+          worstStatus = 'LOW PSI';
+          worstBadgeClass = 'badge-amber';
+        }
+      });
+
+      // Engine & Glass status
+      const eng = Math.max(0, Math.min(100, Math.round(state.enginePct)));
+      $('schem-engine-pct').textContent = `${eng}%`;
+      $('schem-engine-pct').style.color = healthColor(eng);
+      $('schem-engine-bar').style.width = `${eng}%`;
+      $('schem-engine-bar').className = `meter-fill${eng < 35 ? ' red' : (eng < 70 ? ' amber' : '')}`;
+      $('schem-engine-block').setAttribute('stroke', healthColor(eng));
+      $('insp-eng-pct').textContent = `${eng}%`;
+
+      if (eng < 30) {
+        alerts.push({ text: 'ENGINE CRITICAL', cls: '' });
+        worstStatus = 'CRITICAL';
+        worstBadgeClass = 'badge-red';
+      }
+
+      const dirt = Math.max(0, Math.min(100, Math.round(state.dirtPct)));
+      const crack = Math.max(0, Math.min(100, Math.round(state.crackPct)));
+      $('schem-dirt-pct').textContent = `${dirt}%`;
+      $('schem-dirt-bar').style.width = `${dirt}%`;
+      $('schem-crack-pct').textContent = `${crack}%`;
+      $('schem-crack-bar').style.width = `${crack}%`;
+      $('dirt-vignette-layer').style.opacity = String(Math.min(0.92, (dirt / 100) * 0.92));
+
+      const crackSvg = $('crack-overlay-svg');
+      crackSvg.style.opacity = crack > 3 ? '1' : '0';
+      $('crack-stage-1').setAttribute('opacity', crack > 5 ? String(Math.min(1, crack / 30)) : '0');
+      $('crack-stage-2').setAttribute('opacity', crack > 35 ? String(Math.min(1, (crack - 35) / 30)) : '0');
+      $('crack-stage-3').setAttribute('opacity', crack > 65 ? String(Math.min(1, (crack - 65) / 30)) : '0');
+
+      const badge = $('chassis-status-badge');
+      badge.textContent = worstStatus;
+      badge.className = `badge ${worstBadgeClass}`;
+
+      $('schem-inv').textContent = `${state.sparesLeft}T · ${state.kitsLeft}K`;
+      $('insp-spare-count').textContent = String(state.sparesLeft);
+      $('insp-kit-count').textContent = String(state.kitsLeft);
+      $('rad-sub-tire').textContent = `${state.sparesLeft} SPARE${state.sparesLeft === 1 ? '' : 'S'}`;
+      $('rad-sub-kit').textContent = `${state.kitsLeft} KIT${state.kitsLeft === 1 ? '' : 'S'}`;
+      $('schem-wiper-lbl').textContent = WIPER_LABELS[state.wiperMode] || 'OFF';
+      $('quick-wiper-txt').textContent = WIPER_LABELS[state.wiperMode] || 'OFF';
+      $('rad-sub-wiper').textContent = WIPER_LABELS[state.wiperMode] || 'OFF';
+      $('rad-sub-wash').textContent = `${Math.round(state.washerPct)}% FLUID`;
+      $('insp-wash-pct').textContent = `${Math.round(state.washerPct)}%`;
+      $('insp-wash-bar').style.width = `${Math.round(state.washerPct)}%`;
+      $('insp-jack-roll').textContent = `${state.rollDeg.toFixed(1)}°`;
+      $('rad-sub-jack').textContent = state.isFlipped ? 'FLIPPED!' : 'READY';
+
+      // Tow estimate readout
+      const tow = computeTowFee();
+      $('rad-sub-tow').textContent = `EST. $${tow.total}`;
+      $('insp-tow-dist').textContent = formatDist(tow.dist);
+      $('insp-tow-mileage').textContent = `$${tow.mileage}`;
+      $('insp-tow-surcharge').textContent = `$${tow.extra}`;
+      $('insp-tow-total').textContent = `$${tow.total}`;
+
+      if (state.isFlipped) alerts.push({ text: 'RIG ROLLED — DEPLOY JACK [TAB]', cls: '' });
+      if (state.coolantC >= 108) alerts.push({ text: `OVERHEAT ${Math.round(state.coolantC)}°C`, cls: '' });
+
+      // Render dynamic alert banner
+      const strip = $('alert-banner-strip');
+      strip.textContent = '';
+      alerts.slice(0, 3).forEach(a => {
+        const chip = document.createElement('span');
+        chip.className = `alert-chip ${a.cls}`;
+        chip.textContent = a.text;
+        strip.appendChild(chip);
+      });
+
+      // Diff / Transfer Case schematic highlights
+      $('schem-diff-f').setAttribute('stroke', state.diffFront ? '#fbbf24' : '#64748b');
+      $('schem-diff-r').setAttribute('stroke', state.diffRear ? '#fbbf24' : '#64748b');
+      $('schem-tcase').setAttribute('stroke', state.transferCase === '4L' ? '#f87171' : (state.transferCase === '4H' ? '#fbbf24' : '#64748b'));
+
+      // Winch panel
+      const wPanel = $('winch-status-panel');
+      wPanel.classList.toggle('attached', state.winch.attached);
+      $('winch-state-badge').textContent = state.winch.attached ? 'ATTACHED' : 'STOWED';
+      $('winch-state-badge').className = `badge ${state.winch.attached ? 'badge-cyan' : ''}`;
+      $('winch-len-txt').textContent = `${state.winch.lengthM.toFixed(1)}m`;
+      $('winch-load-txt').textContent = `${state.winch.loadKn.toFixed(1)} kN`;
+      $('winch-load-bar').style.width = `${Math.min(100, (state.winch.loadKn / 53) * 100)}%`;
+      $('rad-sub-winch').textContent = state.winch.attached ? `${state.winch.lengthM.toFixed(1)}M LIVE` : 'STOWED';
+      $('insp-winch-status').textContent = state.winch.attached ? 'ATTACHED' : 'STOWED';
+      $('insp-winch-len').textContent = `${state.winch.lengthM.toFixed(1)} / ${state.winch.maxM} m`;
+      $('insp-winch-load').textContent = `${state.winch.loadKn.toFixed(1)} kN`;
+      $('insp-winch-anchor').textContent = state.winch.anchor || 'NONE';
+
+      $('hud-cash').textContent = `$${Math.round(state.cash).toLocaleString()}`;
+      $('lamp-psi').className = `lamp${alerts.some(a => a.text.includes('BLOWOUT')) ? ' on-red' : (worstStatus === 'LOW PSI' ? ' on-amber' : '')}`;
+      $('lamp-diff').className = `lamp${state.diffFront || state.diffRear ? ' on-amber' : ''}`;
+      $('lamp-winch').className = `lamp${state.winch.attached ? ' on-cyan' : ''}`;
+      $('lamp-lights').className = `lamp${state.lightsOn ? ' on-green' : ''}`;
+    }
+
+    function syncGraphicsUI() {
+      const g = state.graphics;
+      document.body.classList.toggle('perf-mode', Boolean(g.noBlur));
+
+      document.querySelectorAll('[data-gfx-preset]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.gfxPreset === g.preset);
+      });
+      $('menu-preset-badge').textContent = String(g.preset).toUpperCase();
+
+      $('opt-shadow-res').value = String(g.shadowRes);
+      $('val-shadow-res').textContent = g.shadowRes === 0 ? 'OFF' : `${g.shadowRes}px`;
+      $('opt-glass-shader').value = g.glassShader;
+      $('val-glass-shader').textContent = g.glassShader.toUpperCase();
+      $('opt-foliage-density').value = String(g.foliageDensity);
+      $('val-foliage-density').textContent = `${g.foliageDensity}%`;
+      $('opt-res-scale').value = String(g.resScale);
+      $('val-res-scale').textContent = `${g.resScale}%`;
+      $('opt-draw-dist').value = String(g.drawDist);
+      $('val-draw-dist').textContent = `${g.drawDist}m`;
+      $('opt-aa').value = g.aa;
+      $('val-aa').textContent = g.aa.toUpperCase();
+      $('opt-fog').value = g.fog;
+      $('opt-aniso').value = String(g.aniso);
+      $('opt-fps-cap').value = String(g.fpsCap);
+      $('val-fps-cap').textContent = g.fpsCap === 0 ? 'UNCAPPED' : `${g.fpsCap} FPS`;
+      $('opt-vol-master').value = String(g.masterVol);
+      $('val-vol-master').textContent = `${g.masterVol}%`;
+
+      const setTog = (id, on) => {
+        const el = $(id);
+        el.textContent = on ? 'ON' : 'OFF';
+        el.classList.toggle('active', on);
+      };
+      setTog('opt-toggle-autofps', g.autoFps);
+      setTog('opt-toggle-hlshadow', g.hlShadow);
+      setTog('opt-toggle-noblur', g.noBlur);
+
+      // Update hardware frame-budget estimates
+      const score = (g.shadowRes / 1024) + (g.foliageDensity / 35) + (g.glassShader === 'refractive' ? 2.4 : (g.glassShader === 'streaks' ? 1.2 : 0.4)) + (g.resScale / 100);
+      $('gfx-est-cost').textContent = score > 6.5 ? 'VERY HIGH' : (score > 4.2 ? 'HIGH' : (score > 2.5 ? 'MEDIUM' : 'LOW (iGPU SAFE)'));
+      $('gfx-est-cost').style.color = score > 6.5 ? 'var(--crimson-bright)' : (score > 4.2 ? 'var(--amber-bright)' : 'var(--emerald-bright)');
+      const vramMb = g.shadowRes === 0 ? 0 : Math.round((g.shadowRes * g.shadowRes * 4) / (1024 * 1024) * 4);
+      $('gfx-est-vram').textContent = `${vramMb} MB`;
+      $('gfx-est-trees').textContent = Math.round((g.foliageDensity / 100) * 16000).toLocaleString();
+      $('gfx-est-glass').textContent = g.glassShader.toUpperCase();
+
+      document.querySelectorAll('[data-unit]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.unit === state.units);
+      });
+      $('val-units').textContent = state.units.toUpperCase();
+      $('quick-unit-txt').textContent = state.units === 'imperial' ? 'MPH' : 'KM/H';
+    }
+
+    function markCustomPreset() {
+      state.graphics.preset = 'custom';
+      syncGraphicsUI();
+    }
+
+    function switchTerminalTab(tabName) {
+      document.querySelectorAll('[data-term-tab]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.termTab === tabName);
+      });
+      $('term-panel-contract').classList.toggle('hidden', tabName !== 'contract');
+      $('term-panel-radio').classList.toggle('hidden', tabName !== 'radio');
+      $('term-panel-board').classList.toggle('hidden', tabName !== 'board');
+    }
+
+    function selectRadialSection(key) {
+      state.selectedRadial = key;
+      const meta = {
+        wipers: ['Windshield Visibility', 'Windshield Wipers'],
+        washer: ['Fluid System', 'Washer Fluid Spray'],
+        jack: ['Chassis Recovery', 'High-Lift Jack'],
+        winch: ['12,000 lb Front Drum', 'Winch Cable Rigging'],
+        tire: ['Onboard Spares & Air', 'Roadside Tire Swap'],
+        engine: ['Trail Repair Kit', 'Field Engine Patch'],
+        tow: ['Emergency Extraction', 'Heavy Wrecker Tow']
+      };
+      document.querySelectorAll('[data-radial]').forEach(btn => {
+        btn.classList.toggle('selected', btn.dataset.radial === key);
+      });
+      Object.keys(meta).forEach(k => {
+        $(`insp-${k}`)?.classList.toggle('hidden', k !== key);
+      });
+      const [kicker, title] = meta[key] || meta.wipers;
+      $('insp-kicker').textContent = kicker;
+      $('insp-title').textContent = title;
+      refreshSchematicAndRecovery();
+    }
+
+    function setWiperMode(mode) {
+      const m = Math.max(0, Math.min(3, Number(mode) || 0));
+      state.wiperMode = m;
+      document.querySelectorAll('[data-wiper-mode]').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.wiperMode) === m);
+      });
+      refreshSchematicAndRecovery();
+      dispatchEngine('setWipers', m);
+      showToast(`Wipers set to ${WIPER_LABELS[m]}`, 'amber');
+    }
+
+    function openTowConfirmation(overridePayload = null) {
+      const feeData = overridePayload ? {
+        dist: Number(overridePayload.distanceKm ?? state.distFromGarageKm),
+        base: Number(overridePayload.baseFee ?? TOW_RATES.baseFee),
+        mileage: Number(overridePayload.mileageFee ?? Math.round((overridePayload.distanceKm ?? state.distFromGarageKm) * TOW_RATES.perKmRate)),
+        extra: Number(overridePayload.surcharge ?? 0),
+        total: Number(overridePayload.totalFee ?? computeTowFee().total)
+      } : computeTowFee();
+
+      state.pendingTowFee = feeData;
+      const after = state.cash - feeData.total;
+      $('modal-tow-dist').textContent = formatDist(feeData.dist);
+      $('modal-tow-base').textContent = `$${feeData.base}`;
+      $('modal-tow-rate').textContent = `$${feeData.mileage}`;
+      $('modal-tow-extra').textContent = `$${feeData.extra}`;
+      $('modal-tow-total').textContent = `$${feeData.total}`;
+      $('modal-tow-cash').textContent = `$${Math.round(state.cash).toLocaleString()}`;
+      $('modal-tow-after').textContent = `$${Math.round(after).toLocaleString()}`;
+      $('modal-tow-after').style.color = after < 0 ? 'var(--crimson-bright)' : 'var(--emerald-bright)';
+      $('modal-tow-warn').classList.toggle('hidden', after >= 0);
+
+      state.towModalOpen = true;
+      $('tow-confirm-modal').classList.remove('hidden');
+    }
+
+    function setMenuVisible(visible) {
+      state.menuOpen = Boolean(visible);
+      $('main-menu-overlay').classList.toggle('hidden', !state.menuOpen);
+      $('hud-root').classList.toggle('hud-dimmed', state.menuOpen || state.recoveryOpen || state.settingsOpen);
+    }
+
+    function setRecoveryOpen(open) {
+      state.recoveryOpen = Boolean(open);
+      $('radial-overlay').classList.toggle('hidden', !state.recoveryOpen);
+      if (state.recoveryOpen) {
+        positionRadialSpokes();
+        refreshSchematicAndRecovery();
+      }
+      $('hud-root').classList.toggle('hud-dimmed', state.menuOpen || state.recoveryOpen || state.settingsOpen);
+    }
+
+    function setSettingsOpen(open) {
+      state.settingsOpen = Boolean(open);
+      $('settings-modal').classList.toggle('hidden', !state.settingsOpen);
+      if (state.settingsOpen) syncGraphicsUI();
+      $('hud-root').classList.toggle('hud-dimmed', state.menuOpen || state.recoveryOpen || state.settingsOpen);
+    }
+
+    function setLobbyState(lobby = {}) {
+      if (lobby.status) {
+        const badge = $('lobby-status-badge');
+        badge.textContent = lobby.status;
+        badge.className = `badge ${lobby.status === 'CONNECTED' || lobby.status === 'HOSTING' ? 'badge-green' : (lobby.status === 'ERROR' ? 'badge-red' : 'badge-amber')}`;
+      }
+      if (lobby.roomCode !== undefined) {
+        state.roomCode = lobby.roomCode;
+        $('lobby-room-code').textContent = lobby.roomCode || '------';
+      }
+      if (Array.isArray(lobby.peers)) {
+        const roster = $('lobby-peer-roster');
+        $('lobby-peer-count').textContent = String(lobby.peers.length);
+        roster.textContent = '';
+        if (lobby.peers.length === 0) {
+          roster.innerHTML = '<div style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);padding:6px;">No peers connected yet.</div>';
+        } else {
+          lobby.peers.forEach(p => {
+            const row = document.createElement('div');
+            row.className = 'peer-row';
+            row.innerHTML = `<span><strong>${p.callsign || p.id}</strong> ${p.isHost ? '<span class="badge badge-amber">HOST</span>' : ''}</span><span style="color:var(--emerald-bright);">${p.pingMs !== undefined ? `${p.pingMs} ms` : 'READY'}</span>`;
+            roster.appendChild(row);
+          });
+        }
+        $('btn-lobby-start').classList.toggle('hidden', !lobby.canStart);
+        $('hud-net-pill').textContent = lobby.roomCode ? `CO-OP ${lobby.roomCode}` : 'SOLO';
+      }
+    }
+
+    /* -------------------------------------------------------------------------
+       TELEMETRY INGESTION API (called every frame/tick by js/main.js)
+       ------------------------------------------------------------------------- */
+    function updateTelemetry(s = {}) {
+      if (s.fps !== undefined) $('hud-fps').textContent = String(Math.round(s.fps));
+      if (s.frameMs !== undefined) $('hud-frametime').textContent = Number(s.frameMs).toFixed(1);
+      if (s.elevationM !== undefined) $('hud-elev').textContent = `${Math.round(s.elevationM)}m`;
+
+      // Tachometer (0–5000 RPM) & Shift LED strip
+      if (s.rpm !== undefined) {
+        const rpm = Math.max(0, Math.min(5000, Number(s.rpm)));
+        const frac = rpm / 5000;
+        $('tach-needle').style.transform = `rotate(${(-135 + frac * 270).toFixed(2)}deg)`;
+        $('tach-digital').textContent = String(Math.round(rpm));
+        const leds = $('shift-lights').children;
+        const litCount = Math.round((rpm / 4700) * leds.length);
+        for (let i = 0; i < leds.length; i++) {
+          leds[i].className = 'shift-led';
+          if (i < litCount) {
+            leds[i].classList.add(i >= 9 ? 'lit-r' : (i >= 6 ? 'lit-a' : 'lit-g'));
+          }
+        }
+      }
+      if (s.boostBar !== undefined) {
+        $('turbo-boost-txt').textContent = `BOOST ${Number(s.boostBar).toFixed(1)} BAR`;
+      }
+
+      // Speedometer
+      if (s.speedKmh !== undefined) {
+        const kmh = Math.max(0, Number(s.speedKmh));
+        const dispVal = state.units === 'imperial' ? kmh * 0.621371 : kmh;
+        const maxVal = state.units === 'imperial' ? 90 : 140;
+        const frac = Math.min(1, dispVal / maxVal);
+        $('speedo-needle').style.transform = `rotate(${(-135 + frac * 270).toFixed(2)}deg)`;
+        $('speedo-digital').textContent = String(Math.round(dispVal));
+      }
+      if (s.odometerKm !== undefined) {
+        $('odo-txt').textContent = `ODO ${formatDist(Number(s.odometerKm))}`;
+      }
+
+      // Gear, Transfer Case & Diff Locks
+      if (s.gear !== undefined) {
+        state.gear = String(s.gear);
+        const gb = $('gear-readout');
+        gb.textContent = state.gear;
+        gb.className = `gear-box${state.gear === 'R' ? ' reverse' : (state.gear === 'N' ? ' neutral' : '')}`;
+        document.querySelectorAll('.gear-pip').forEach(p => p.classList.toggle('active', p.dataset.g === state.gear));
+      }
+      if (s.transferCase) {
+        state.transferCase = s.transferCase;
+        document.querySelectorAll('[data-tcase]').forEach(btn => {
+          btn.classList.remove('active', 'active-low');
+          if (btn.dataset.tcase === state.transferCase) {
+            btn.classList.add(state.transferCase === '4L' ? 'active-low' : 'active');
+          }
+        });
+      }
+      if (s.diffFront !== undefined) {
+        state.diffFront = Boolean(s.diffFront);
+        $('btn-diff-front').classList.toggle('locked', state.diffFront);
+      }
+      if (s.diffRear !== undefined) {
+        state.diffRear = Boolean(s.diffRear);
+        $('btn-diff-rear').classList.toggle('locked', state.diffRear);
+      }
+
+      // Coolant Temp, Fuel & Washer Fluid
+      if (s.coolantC !== undefined) {
+        state.coolantC = Number(s.coolantC);
+        const frac = Math.max(0, Math.min(1, (state.coolantC - 40) / 90));
+        $('coolant-arc-fill').setAttribute('stroke-dashoffset', (152 * (1 - frac)).toFixed(1));
+        $('coolant-arc-fill').setAttribute('stroke', state.coolantC >= 106 ? '#ef4444' : (state.coolantC >= 97 ? '#f59e0b' : '#10b981'));
+        $('coolant-val').textContent = state.units === 'imperial'
+          ? `${Math.round(state.coolantC * 1.8 + 32)}°`
+          : `${Math.round(state.coolantC)}°`;
+        $('lamp-temp').className = `lamp${state.coolantC >= 106 ? ' on-red' : (state.coolantC >= 97 ? ' on-amber' : '')}`;
+        $('aux-fan-badge').textContent = state.coolantC >= 94 ? 'FAN HIGH' : 'FAN OFF';
+        $('aux-fan-badge').className = `badge${state.coolantC >= 94 ? ' badge-amber' : ''}`;
+      }
+      if (s.fuelPct !== undefined) {
+        const fp = Math.max(0, Math.min(100, Number(s.fuelPct)));
+        $('fuel-pct-txt').textContent = `${Math.round(fp)}%`;
+        $('fuel-pct-txt').style.color = fp < 18 ? 'var(--crimson-bright)' : (fp < 35 ? 'var(--amber-bright)' : 'var(--emerald-bright)');
+        $('fuel-bar').style.width = `${fp}%`;
+        $('fuel-bar').className = `meter-fill${fp < 18 ? ' red' : (fp < 35 ? ' amber' : '')}`;
+        $('lamp-fuel').className = `lamp${fp < 15 ? ' on-red' : (fp < 25 ? ' on-amber' : '')}`;
+      }
+      if (s.fuelRangeKm !== undefined) $('fuel-range-txt').textContent = `EST. ${formatDist(Number(s.fuelRangeKm))}`;
+      if (s.washerPct !== undefined) {
+        state.washerPct = Math.max(0, Math.min(100, Number(s.washerPct)));
+        $('washer-pct-txt').textContent = `${Math.round(state.washerPct)}%`;
+        $('washer-bar').style.width = `${state.washerPct}%`;
+        $('washer-state-txt').textContent = state.washerPct <= 2 ? 'RESERVOIR EMPTY' : (state.washerPct < 20 ? 'FLUID LOW' : 'READY');
+        $('lamp-wash').className = `lamp${state.washerPct < 15 ? ' on-amber' : ''}`;
+      }
+      if (s.oilBar !== undefined) $('metric-oil').textContent = Number(s.oilBar).toFixed(1);
+      if (s.batteryV !== undefined) $('metric-batt').textContent = `${Number(s.batteryV).toFixed(1)}V`;
+      if (s.airPsi !== undefined) $('metric-air').textContent = String(Math.round(s.airPsi));
+      if (s.surface) $('val-surface').textContent = String(s.surface).toUpperCase();
+      if (s.gradePct !== undefined) $('val-grade').textContent = `${Math.round(s.gradePct)}%`;
+
+      // Pitch & Roll Inclinometer
+      if (s.pitchDeg !== undefined) state.pitchDeg = Number(s.pitchDeg);
+      if (s.rollDeg !== undefined) state.rollDeg = Number(s.rollDeg);
+      if (s.pitchDeg !== undefined || s.rollDeg !== undefined) {
+        $('val-pitch').textContent = `${state.pitchDeg.toFixed(1)}°`;
+        $('val-roll').textContent = `${state.rollDeg.toFixed(1)}°`;
+        const py = Math.max(-22, Math.min(22, state.pitchDeg * 0.7));
+        $('inclinometer-horizon').setAttribute('transform', `translate(0,${py.toFixed(1)}) rotate(${(-state.rollDeg).toFixed(1)},40,40)`);
+      }
+
+      // Tell-tale Lamps
+      if (s.parkingBrake !== undefined) $('lamp-brk').className = `lamp${s.parkingBrake ? ' on-red' : ''}`;
+      if (s.absActive !== undefined) $('lamp-abs').className = `lamp${s.absActive ? ' on-amber' : ''}`;
+      if (s.checkEngine !== undefined) $('lamp-cel').className = `lamp${s.checkEngine ? ' on-red' : ''}`;
+      if (s.lightsOn !== undefined) state.lightsOn = Boolean(s.lightsOn);
+
+      // Chassis & Glass Telemetry
+      if (s.wheels) {
+        WHEELS.forEach(w => { if (s.wheels[w]) state.wheels[w] = { ...state.wheels[w], ...s.wheels[w] }; });
+      }
+      if (s.enginePct !== undefined) state.enginePct = Number(s.enginePct);
+      if (s.windshieldDirtPct !== undefined) state.dirtPct = Number(s.windshieldDirtPct);
+      if (s.windshieldCrackPct !== undefined) state.crackPct = Number(s.windshieldCrackPct);
+      if (s.wiperMode !== undefined) state.wiperMode = Number(s.wiperMode);
+      if (s.sparesLeft !== undefined) state.sparesLeft = Number(s.sparesLeft);
+      if (s.kitsLeft !== undefined) state.kitsLeft = Number(s.kitsLeft);
+      if (s.cash !== undefined) state.cash = Number(s.cash);
+      if (s.distFromGarageKm !== undefined) {
+        state.distFromGarageKm = Number(s.distFromGarageKm);
+        $('compass-garage-dist').textContent = formatDist(state.distFromGarageKm);
+      }
+      if (s.isFlipped !== undefined) state.isFlipped = Boolean(s.isFlipped);
+      if (s.isMired !== undefined) state.isMired = Boolean(s.isMired);
+      if (s.winch) state.winch = { ...state.winch, ...s.winch };
+
+      if (s.cargoIntegrityPct !== undefined && state.activeContract) {
+        state.activeContract.integrityPct = Number(s.cargoIntegrityPct);
+        if (s.destDistKm !== undefined) state.activeContract.distKm = Number(s.destDistKm);
+        renderActiveContract();
+      }
+      if (s.headingDeg !== undefined || s.destBearingDeg !== undefined) {
+        updateCompassTape(s.headingDeg ?? 0, s.destBearingDeg ?? 42, s.garageBearingDeg ?? 210, s.anchorBearingDeg ?? null);
+      }
+
+      refreshSchematicAndRecovery();
+    }
+
+    /* -------------------------------------------------------------------------
+       UI EVENT WIRING
+       ------------------------------------------------------------------------- */
+    function bindUIEvents() {
+      // Terminal tabs & radio
+      document.querySelectorAll('[data-term-tab]').forEach(btn => {
+        btn.addEventListener('click', () => switchTerminalTab(btn.dataset.termTab));
+      });
+      $('btn-radio-squelch').addEventListener('click', e => {
+        state.radioMuted = !state.radioMuted;
+        e.currentTarget.classList.toggle('active-red', state.radioMuted);
+        dispatchEngine('setRadioMuted', state.radioMuted);
+        showToast(state.radioMuted ? 'CB Radio squelched' : 'CB Radio live', 'amber');
+      });
+      document.querySelectorAll('[data-radio-reply]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const code = btn.dataset.radioReply;
+          const now = new Date();
+          const hh = String(now.getHours()).padStart(2, '0');
+          const mm = String(now.getMinutes()).padStart(2, '0');
+          const lineMap = {
+            '10-4': '10-4 Dispatch, rolling steady on timber grade.',
+            'ETA': `Requesting ETA check — ${formatDist(state.activeContract?.distKm || 0)} out.`,
+            'WEATHER': 'Checking barometer and ridge wind gusts ahead.',
+            'MAYDAY': 'Break break — requesting heavy extraction support on CH-19.'
+          };
+          state.radioLog.push({
+            channel: 'CH-19', sender: $('player-callsign-input').value || 'TIMBER-1',
+            time: `${hh}:${mm}`, kind: code === 'MAYDAY' ? 'alert' : 'normal', text: lineMap[code] || code
+          });
+          renderRadioLog();
+          dispatchEngine('sendRadioReply', code);
+        });
+      });
+
+      $('btn-contract-abandon').addEventListener('click', () => {
+        if (!state.activeContract) return;
+        const old = state.activeContract.id;
+        state.activeContract = null;
+        renderActiveContract();
+        dispatchEngine('abandonContract', old);
+        showToast(`Abandoned manifest ${old}`, 'red');
+      });
+      $('btn-contract-reroll').addEventListener('click', () => {
+        const next = state.contractPool[Math.floor(Math.random() * state.contractPool.length)];
+        state.activeContract = { ...next, integrityPct: 100 };
+        renderActiveContract();
+        dispatchEngine('acceptContract', state.activeContract);
+        showToast(`Dispatched: ${next.title}`, 'green');
+      });
+
+      // Drivetrain interactive indicators
+      document.querySelectorAll('[data-tcase]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.transferCase = btn.dataset.tcase;
+          document.querySelectorAll('[data-tcase]').forEach(b => {
+            b.classList.remove('active', 'active-low');
+            if (b === btn) b.classList.add(state.transferCase === '4L' ? 'active-low' : 'active');
+          });
+          refreshSchematicAndRecovery();
+          dispatchEngine('setTransferCase', state.transferCase);
+          showToast(`Transfer case: ${state.transferCase}`, 'amber');
+        });
+      });
+      $('btn-diff-front').addEventListener('click', () => {
+        state.diffFront = !state.diffFront;
+        $('btn-diff-front').classList.toggle('locked', state.diffFront);
+        refreshSchematicAndRecovery();
+        dispatchEngine('toggleDiffLock', 'front', state.diffFront);
+        showToast(`Front Diff ${state.diffFront ? 'LOCKED' : 'OPEN'}`, 'amber');
+      });
+      $('btn-diff-rear').addEventListener('click', () => {
+        state.diffRear = !state.diffRear;
+        $('btn-diff-rear').classList.toggle('locked', state.diffRear);
+        refreshSchematicAndRecovery();
+        dispatchEngine('toggleDiffLock', 'rear', state.diffRear);
+        showToast(`Rear Diff ${state.diffRear ? 'LOCKED' : 'OPEN'}`, 'amber');
+      });
+
+      // Quick Controls Deck
+      $('btn-quick-wiper').addEventListener('click', () => setWiperMode((state.wiperMode + 1) % 4));
+      $('btn-quick-wash').addEventListener('click', () => triggerWasherSpray());
+      $('btn-quick-lights').addEventListener('click', () => {
+        state.lightsOn = !state.lightsOn;
+        $('btn-quick-lights').classList.toggle('active', state.lightsOn);
+        refreshSchematicAndRecovery();
+        dispatchEngine('toggleLights', state.lightsOn);
+      });
+      $('btn-quick-units').addEventListener('click', () => setUnits(state.units === 'metric' ? 'imperial' : 'metric'));
+      $('btn-quick-winch-attach').addEventListener('click', () => requireEngineOrNotify('toggleWinch', 'Winch control queued — awaiting js/recovery.js'));
+      $('btn-quick-winch-reel').addEventListener('click', () => requireEngineOrNotify('reelWinch', 'Winch reel requires active cable & js/recovery.js', true));
+
+      // Top HUD buttons
+      $('btn-hud-recovery').addEventListener('click', () => setRecoveryOpen(!state.recoveryOpen));
+      $('btn-open-radial-main').addEventListener('click', () => setRecoveryOpen(true));
+      $('btn-hud-settings').addEventListener('click', () => setSettingsOpen(!state.settingsOpen));
+      $('btn-hud-menu').addEventListener('click', () => setMenuVisible(!state.menuOpen));
+      $('btn-radial-close').addEventListener('click', () => setRecoveryOpen(false));
+      $('btn-mobile-term').addEventListener('click', () => document.body.classList.toggle('mobile-show-terminal'));
+      $('btn-mobile-schem').addEventListener('click', () => document.body.classList.toggle('mobile-show-schematic'));
+
+      // Radial Recovery Spokes
+      document.querySelectorAll('[data-radial]').forEach(btn => {
+        btn.addEventListener('click', () => selectRadialSection(btn.dataset.radial));
+      });
+      document.querySelectorAll('[data-wiper-mode]').forEach(btn => {
+        btn.addEventListener('click', () => setWiperMode(Number(btn.dataset.wiperMode)));
+      });
+      $('btn-exec-washer').addEventListener('click', triggerWasherSpray);
+      $('btn-exec-jack').addEventListener('click', () => {
+        requireEngineOrNotify('deployJack', 'High-Lift Jack hooked — connect js/recovery.js to upright rig');
+      });
+      $('btn-exec-winch-attach').addEventListener('click', () => requireEngineOrNotify('toggleWinch', 'Winch anchor raycast requires js/recovery.js'));
+      $('btn-exec-winch-reel').addEventListener('click', () => requireEngineOrNotify('reelWinch', 'Winch drum reel requires js/recovery.js', true));
+      $('btn-exec-winch-out').addEventListener('click', () => requireEngineOrNotify('reelWinch', 'Winch spool-out requires js/recovery.js', false));
+      $('btn-exec-winch-cut').addEventListener('click', () => requireEngineOrNotify('releaseWinch', 'Winch release requires js/recovery.js'));
+
+      // Spare Tire Corner Selection + Compressor PSI
+      document.querySelectorAll('[data-wheel]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.selectedWheel = btn.dataset.wheel;
+          document.querySelectorAll('[data-wheel]').forEach(b => b.classList.toggle('active', b === btn));
+          $('insp-selected-wheel').textContent = state.selectedWheel;
+          const curPsi = Math.round(state.wheels[state.selectedWheel]?.psi ?? 35);
+          $('insp-psi-slider').value = String(Math.max(12, Math.min(42, curPsi)));
+          $('insp-psi-slider-val').textContent = `${$('insp-psi-slider').value} PSI`;
+        });
+      });
+      $('insp-psi-slider').addEventListener('input', e => {
+        $('insp-psi-slider-val').textContent = `${e.target.value} PSI`;
+      });
+      $('btn-exec-tire-swap').addEventListener('click', () => {
+        if (state.sparesLeft <= 0) {
+          showToast('No spare tires left aboard!', 'red');
+          return;
+        }
+        requireEngineOrNotify('swapTire', `Queued spare swap on ${state.selectedWheel} (requires js/recovery.js)`, state.selectedWheel);
+      });
+      $('btn-exec-tire-air').addEventListener('click', () => {
+        const psi = Number($('insp-psi-slider').value);
+        state.wheels[state.selectedWheel].psi = psi;
+        refreshSchematicAndRecovery();
+        dispatchEngine('setTirePressure', state.selectedWheel, psi);
+        showToast(`${state.selectedWheel} target set to ${psi} PSI`, 'green');
+      });
+
+      // Engine Patch Kit & Wrecker Tow
+      $('btn-exec-patch').addEventListener('click', () => {
+        if (state.kitsLeft <= 0) {
+          showToast('No field engine patch kits remaining!', 'red');
+          return;
+        }
+        requireEngineOrNotify('patchEngine', 'Engine Patch Kit ready — connect js/recovery.js to apply');
+      });
+      $('btn-exec-tow-prompt').addEventListener('click', () => openTowConfirmation());
+      $('btn-tow-cancel').addEventListener('click', () => {
+        state.towModalOpen = false;
+        $('tow-confirm-modal').classList.add('hidden');
+      });
+      $('btn-tow-confirm').addEventListener('click', () => {
+        const fee = state.pendingTowFee || computeTowFee();
+        state.cash -= fee.total;
+        state.towModalOpen = false;
+        $('tow-confirm-modal').classList.add('hidden');
+        setRecoveryOpen(false);
+        refreshSchematicAndRecovery();
+        requireEngineOrNotify('requestTow', `Wrecker authorized (-$${fee.total}). Awaiting js/recovery.js.`, fee);
+        showToast(`Wrecker dispatched — $${fee.total} deducted`, 'red');
+      });
+
+      // Main Menu & PeerJS Lobby actions
+      $('btn-menu-solo').addEventListener('click', () => {
+        setMenuVisible(false);
+        requireEngineOrNotify('startSolo', 'UI ready — add js/main.js to boot the 3D world');
+      });
+      $('btn-menu-inspect-hud').addEventListener('click', () => {
+        setMenuVisible(false);
+        showToast('HUD inspection mode — press Esc to reopen menu', 'amber');
+      });
+      $('btn-menu-graphics').addEventListener('click', () => setSettingsOpen(true));
+      $('btn-menu-host').addEventListener('click', () => {
+        const generated = `RIG-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+        const callsign = ($('player-callsign-input').value || 'TIMBER-1').trim().toUpperCase();
+        setLobbyState({
+          status: state.engineMounted ? 'HOSTING' : 'PREVIEW',
+          roomCode: generated,
+          peers: [{ id: 'local', callsign, isHost: true, pingMs: 0 }],
+          canStart: true
+        });
+        requireEngineOrNotify('hostCoop', `Room ${generated} staged — connect js/network.js for PeerJS`, generated, callsign);
+      });
+      $('btn-menu-join').addEventListener('click', () => {
+        const code = ($('join-room-input').value || '').trim().toUpperCase();
+        if (!/^[A-Z0-9-]{4,16}$/.test(code)) {
+          showToast('Enter a valid room code (4–16 letters/numbers)', 'red');
+          return;
+        }
+        const callsign = ($('player-callsign-input').value || 'CONVOY-2').trim().toUpperCase();
+        setLobbyState({ status: 'CONNECTING', roomCode: code, peers: [], canStart: false });
+        requireEngineOrNotify('joinCoop', `Join request for ${code} staged — connect js/network.js for PeerJS`, code, callsign);
+      });
+      $('btn-copy-room').addEventListener('click', () => {
+        if (!state.roomCode) {
+          showToast('Host or enter a room code first', 'amber');
+          return;
+        }
+        showToast(copyTextSafe(state.roomCode) ? `Copied ${state.roomCode}` : 'Copy unavailable in browser', 'green');
+      });
+      $('btn-lobby-start').addEventListener('click', () => {
+        setMenuVisible(false);
+        requireEngineOrNotify('startCoopSession', 'Lobby ready — awaiting js/network.js & js/main.js');
+      });
+
+      // Graphics & FPS Optimizer Controls
+      $('btn-settings-close').addEventListener('click', () => setSettingsOpen(false));
+      $('btn-settings-apply').addEventListener('click', () => {
+        savePersistedSettings();
+        dispatchEngine('applyGraphics', { ...state.graphics });
+        setSettingsOpen(false);
+        showToast(`Saved ${state.graphics.preset.toUpperCase()} graphics profile`, 'green');
+      });
+      document.querySelectorAll('[data-gfx-preset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const p = btn.dataset.gfxPreset;
+          if (p !== 'custom' && GRAPHICS_PRESETS[p]) {
+            state.graphics = { ...state.graphics, preset: p, ...GRAPHICS_PRESETS[p] };
+          } else {
+            state.graphics.preset = 'custom';
+          }
+          syncGraphicsUI();
+          savePersistedSettings();
+          dispatchEngine('applyGraphics', { ...state.graphics });
+        });
+      });
+
+      $('opt-shadow-res').addEventListener('change', e => { state.graphics.shadowRes = Number(e.target.value); markCustomPreset(); });
+      $('opt-glass-shader').addEventListener('change', e => { state.graphics.glassShader = e.target.value; markCustomPreset(); });
+      $('opt-foliage-density').addEventListener('input', e => { state.graphics.foliageDensity = Number(e.target.value); markCustomPreset(); });
+      $('opt-res-scale').addEventListener('input', e => { state.graphics.resScale = Number(e.target.value); markCustomPreset(); });
+      $('opt-draw-dist').addEventListener('input', e => { state.graphics.drawDist = Number(e.target.value); markCustomPreset(); });
+      $('opt-aa').addEventListener('change', e => { state.graphics.aa = e.target.value; markCustomPreset(); });
+      $('opt-fog').addEventListener('change', e => { state.graphics.fog = e.target.value; markCustomPreset(); });
+      $('opt-aniso').addEventListener('change', e => { state.graphics.aniso = Number(e.target.value); markCustomPreset(); });
+      $('opt-fps-cap').addEventListener('change', e => { state.graphics.fpsCap = Number(e.target.value); syncGraphicsUI(); });
+      $('opt-vol-master').addEventListener('input', e => {
+        state.graphics.masterVol = Number(e.target.value);
+        $('val-vol-master').textContent = `${state.graphics.masterVol}%`;
+        dispatchEngine('setMasterVolume', state.graphics.masterVol / 100);
+      });
+      $('opt-toggle-autofps').addEventListener('click', () => { state.graphics.autoFps = !state.graphics.autoFps; syncGraphicsUI(); });
+      $('opt-toggle-hlshadow').addEventListener('click', () => { state.graphics.hlShadow = !state.graphics.hlShadow; markCustomPreset(); });
+      $('opt-toggle-noblur').addEventListener('click', () => { state.graphics.noBlur = !state.graphics.noBlur; markCustomPreset(); });
+
+      document.querySelectorAll('[data-unit]').forEach(btn => {
+        btn.addEventListener('click', () => setUnits(btn.dataset.unit));
+      });
+
+      // Global Keyboard Navigation
+      window.addEventListener('keydown', e => {
+        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+        const k = e.key.toLowerCase();
+        if (k === 'tab') {
+          e.preventDefault();
+          if (state.towModalOpen) return;
+          setRecoveryOpen(!state.recoveryOpen);
+        } else if (k === 'o') {
+          e.preventDefault();
+          setSettingsOpen(!state.settingsOpen);
+        } else if (k === 'escape') {
+          if (state.towModalOpen) {
+            state.towModalOpen = false;
+            $('tow-confirm-modal').classList.add('hidden');
+          } else if (state.recoveryOpen) {
+            setRecoveryOpen(false);
+          } else if (state.settingsOpen) {
+            setSettingsOpen(false);
+          } else {
+            setMenuVisible(!state.menuOpen);
+          }
+        } else if (k === 'c' && !state.menuOpen) {
+          dispatchEngine('toggleWinch');
+        } else if (k === 'v' && !state.menuOpen) {
+          dispatchEngine('reelWinch', true);
+        } else if (k === 'l' && !state.menuOpen) {
+          state.lightsOn = !state.lightsOn;
+          refreshSchematicAndRecovery();
+          dispatchEngine('toggleLights', state.lightsOn);
+        }
+      });
+
+      window.addEventListener('resize', positionRadialSpokes);
+      const compactQuery = window.matchMedia('(max-width: 920px)');
+      const syncMobileBtns = () => {
+        const show = compactQuery.matches;
+        $('btn-mobile-term').style.display = show ? 'inline-flex' : 'none';
+        $('btn-mobile-schem').style.display = show ? 'inline-flex' : 'none';
+      };
+      syncMobileBtns();
+      compactQuery.addEventListener?.('change', syncMobileBtns);
+    }
+
+    function triggerWasherSpray() {
+      if (state.washerPct <= 0) {
+        showToast('Washer fluid reservoir empty!', 'red');
+        return;
+      }
+      state.washerPct = Math.max(0, state.washerPct - 8);
+      state.dirtPct = Math.max(0, state.dirtPct - 24);
+      refreshSchematicAndRecovery();
+      dispatchEngine('sprayWasher');
+      showToast('Washer nozzles spraying', 'green');
+    }
+
+    function setUnits(unitMode) {
+      state.units = unitMode === 'imperial' ? 'imperial' : 'metric';
+      buildSpeedometerFace();
+      renderActiveContract();
+      renderContractBoard();
+      syncGraphicsUI();
+      refreshSchematicAndRecovery();
+      savePersistedSettings();
+      dispatchEngine('setUnits', state.units);
+    }
+
+    /* -------------------------------------------------------------------------
+       PUBLIC HOST API: window.TIMBERLINE_UI (consumed by js/main.js in Prompt 12)
+       ------------------------------------------------------------------------- */
+    window.TIMBERLINE_UI = Object.freeze({
+      registerEngine(controller) {
+        state.engine = controller;
+        state.engineMounted = true;
+        $('engine-mount-status').textContent = 'ONLINE (js/main.js)';
+        $('engine-mount-status').style.color = 'var(--emerald-bright)';
+        showToast('Simulation engine attached', 'green');
+        dispatchEngine('applyGraphics', { ...state.graphics });
+        dispatchEngine('setUnits', state.units);
+      },
+      updateTelemetry,
+      pushRadioTransmission(entry) {
+        if (!entry || !entry.text) return;
+        state.radioLog.push({
+          channel: entry.channel || 'CH-19',
+          sender: entry.sender || 'DISPATCH',
+          time: entry.time || new Date().toTimeString().slice(0, 5),
+          kind: entry.kind || 'normal',
+          text: entry.text
+        });
+        renderRadioLog();
+      },
+      setContracts(active, pool) {
+        if (active !== undefined) state.activeContract = active;
+        if (Array.isArray(pool)) state.contractPool = pool;
+        renderActiveContract();
+        renderContractBoard();
+      },
+      setLobbyState,
+      setMenuVisible,
+      setRecoveryOpen,
+      setSettingsOpen,
+      showTowConfirmation: openTowConfirmation,
+      setTireSwapState({ progress = 0, status = '' } = {}) {
+        $('insp-swap-bar').style.width = `${Math.max(0, Math.min(100, progress))}%`;
+        if (status) $('insp-swap-status').textContent = status;
+      },
+      setJackState({ progress = 0, status = '' } = {}) {
+        $('insp-jack-bar').style.width = `${Math.max(0, Math.min(100, progress))}%`;
+        if (status) $('insp-jack-status').textContent = status;
+      },
+      setPatchState({ progress = 0, status = '' } = {}) {
+        $('insp-patch-bar').style.width = `${Math.max(0, Math.min(100, progress))}%`;
+        if (status) $('insp-patch-status').textContent = status;
+      },
+      showToast,
+      getGraphicsSettings() { return { ...state.graphics }; },
+      getUnits() { return state.units; },
+      getCanvas() { return $('game-canvas'); },
+      getRainGlassCanvas() { return $('rain-glass-canvas'); }
+    });
+
+    /* -------------------------------------------------------------------------
+       INITIALIZE UI SHELL & PROBE OPTIONAL ./js/main.js ENTRY MODULE
+       ------------------------------------------------------------------------- */
+    loadPersistedSettings();
+    buildTachometerFace();
+    buildSpeedometerFace();
+    updateCompassTape(0, 42, 210, null);
+    positionRadialSpokes();
+    renderActiveContract();
+    renderContractBoard();
+    renderRadioLog();
+    syncGraphicsUI();
+    refreshSchematicAndRecovery();
+    bindUIEvents();
+
+    // Non-blocking boot probe so index.html works standalone as Prompt 1/12
+    // and connects instantly once js/main.js is present on GitHub Pages.
+    import('./js/main.js').catch(() => {
+      $('engine-mount-status').textContent = 'UI SHELL ONLY (NO ./js/main.js)';
+      $('engine-mount-status').style.color = 'var(--amber-bright)';
+    });
+  </script>
+</body>
+</html>
